@@ -552,7 +552,7 @@ class AppPreferences(context: Context) {
         if (_isAdmin.value) return true
         if (_unlockedBundles.value.contains("mega_bundle")) return true
         if (_unlockedBundles.value.contains("audiobook_bundle")) return true
-        if (_userStatus.value.equals("paid", ignoreCase = true) || _userStatus.value.equals("active", ignoreCase = true)) return true
+        if (_unlockedBundles.value.contains(normalizeBundleId(bookId))) return true
         if (isCategoryFree) return true
 
         if (isBookRewardAdUnlockAllowed()) {
@@ -570,7 +570,7 @@ class AppPreferences(context: Context) {
         if (_isAdmin.value) return true
         if (_unlockedBundles.value.contains("mega_bundle")) return true
         if (_unlockedBundles.value.contains("audiobook_bundle")) return true
-        if (_userStatus.value.equals("paid", ignoreCase = true) || _userStatus.value.equals("active", ignoreCase = true)) return true
+        if (bookId != null && _unlockedBundles.value.contains(normalizeBundleId(bookId))) return true
         return false
     }
 

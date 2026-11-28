@@ -173,7 +173,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             contentDescription = "বুকমার্ক",
-                            tint = if (isBookmarked) Color(0xFFFFD54F) else MaterialTheme.colorScheme.onSurface
+                            tint = if (isBookmarked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                         )
                     }
 

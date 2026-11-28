@@ -260,27 +260,29 @@ fun BookUnlockDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Button 2: Buy Bundle
-                    OutlinedButton(
+                    // Button 2: Buy Bundle (Royal Amber Premium CTA)
+                    Button(
                         onClick = onBuyBundleClick,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 46.dp),
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, GoldenAccent),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = GoldenAccent
-                        )
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFD97706)
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.WorkspacePremium,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "সকল বই আনলক করুন (৳${bundlePrice.toInt()})",
-                            fontSize = 13.5.sp,
+                            color = Color.White,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -293,20 +295,20 @@ fun BookUnlockDialog(
                             .heightIn(min = 50.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldenAccent
+                            containerColor = Color(0xFFD97706)
                         ),
                         elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.WorkspacePremium,
                             contentDescription = null,
-                            tint = Color.Black,
+                            tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "আনলিমিটেড অ্যাক্সেস পেতে সাবস্ক্রাইব করুন (৳${bundlePrice.toInt()})",
-                            color = Color.Black,
+                            color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
