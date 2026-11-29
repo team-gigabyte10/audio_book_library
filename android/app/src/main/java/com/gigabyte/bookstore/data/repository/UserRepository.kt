@@ -583,14 +583,13 @@ class UserRepository(
                 updatedBundles.add(normalizedPackage)
             }
 
-            var newBalance = amount
+            val currentBalance = userSnap.getDouble("balance") ?: 0.0
             if (userSnap.exists()) {
-                val currentBalance = userSnap.getDouble("balance") ?: 0.0
-                newBalance = currentBalance + amount
+                // DO NOT add course price to user's wallet balance!
+                // The user paid money to buy the course; their wallet balance remains untouched.
                 userRef.update(
                     mapOf(
                         "status" to "paid",
-                        "balance" to newBalance,
                         "unlockedBundles" to updatedBundles.toList(),
                         "lastLoginAt" to currentDate
                     )
@@ -599,7 +598,7 @@ class UserRepository(
                 val userMap = hashMapOf<String, Any>(
                     "email" to normalizedEmail,
                     "status" to "paid",
-                    "balance" to amount,
+                    "balance" to 0.0,
                     "unlockedBundles" to updatedBundles.toList(),
                     "createdAt" to currentDate,
                     "lastLoginAt" to currentDate
@@ -609,7 +608,7 @@ class UserRepository(
 
             // If the currently logged-in user matches the approved request, update local state immediately
             if (appPreferences.userEmail.value.equals(normalizedEmail, ignoreCase = true)) {
-                appPreferences.updateUserStatus("paid", newBalance, currentDate)
+                appPreferences.updateUserStatus("paid", currentBalance, currentDate)
                 appPreferences.setUnlockedBundles(updatedBundles)
             }
 
@@ -684,6 +683,48 @@ class UserRepository(
                     )
                 ).await()
             Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Admin tool: Updates or resets a user's wallet balance in Firestore.
+     * If the user being updated is currently logged in, updates local session as well.
+     */
+    suspend fun updateUserBalance(userEmail: String, newBalance: Double): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val normalizedEmail = userEmail.trim().lowercase()
+            if (normalizedEmail.isBlank()) return@withContext Result.failure(Exception("ইমেইল ঠিকানা সঠিক নয়"))
+
+            val userRef = firestore.collection("users").document(normalizedEmail)
+            userRef.update("balance", newBalance).await()
+
+            if (appPreferences.userEmail.value.equals(normalizedEmail, ignoreCase = true)) {
+                appPreferences.updateUserStatus(
+                    appPreferences.userStatus.value,
+                    newBalance,
+                    User.getCurrentFormattedDate()
+                )
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Admin tool: Fetches the live wallet balance for a user.
+     */
+    suspend fun getUserBalance(userEmail: String): Result<Double> = withContext(Dispatchers.IO) {
+        try {
+            val normalizedEmail = userEmail.trim().lowercase()
+            val userRef = firestore.collection("users").document(normalizedEmail)
+            val doc = userRef.get().await()
+            val bal = doc.getDouble("balance") ?: 0.0
+            Result.success(bal)
         } catch (e: Exception) {
             e.printStackTrace()
             Result.failure(e)

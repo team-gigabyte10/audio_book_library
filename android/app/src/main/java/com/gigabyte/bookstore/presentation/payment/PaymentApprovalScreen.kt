@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -148,6 +149,9 @@ fun PaymentApprovalScreen(
     var requestToApprove by remember { mutableStateOf<PaymentRequest?>(null) }
     var requestToReject by remember { mutableStateOf<PaymentRequest?>(null) }
     var rejectionReasonInput by remember { mutableStateOf("") }
+    var emailToAdjustBalance by remember { mutableStateOf<String?>(null) }
+    var showDirectEmailAdjustDialog by remember { mutableStateOf(false) }
+    var directEmailInput by remember { mutableStateOf("") }
 
     // SMS Verification State
     var activeVerificationResult by remember { mutableStateOf<SmsVerificationResult?>(null) }
@@ -260,6 +264,18 @@ fun PaymentApprovalScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            directEmailInput = ""
+                            showDirectEmailAdjustDialog = true
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = "ব্যালেন্স সংশোধন",
+                            tint = Color(0xFFFFD54F)
+                        )
+                    }
                     IconButton(
                         onClick = { loadRequests() },
                         enabled = !isLoading && !isProcessingAction
@@ -502,6 +518,9 @@ fun PaymentApprovalScreen(
                                 },
                                 onVerifySmsClick = {
                                     performSmsCheck(req)
+                                },
+                                onAdjustBalanceClick = { email ->
+                                    emailToAdjustBalance = email
                                 }
                             )
                         }
@@ -837,6 +856,77 @@ fun PaymentApprovalScreen(
             }
         )
     }
+
+    // Direct Email Balance Adjustment Input Dialog
+    if (showDirectEmailAdjustDialog) {
+        AlertDialog(
+            onDismissRequest = { showDirectEmailAdjustDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = Color(0xFFD97706),
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text("ব্যালেন্স সংশোধন", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "যে ব্যবহারকারীর ওয়ালেট ব্যালেন্স সংশোধন করতে চান তার ইমেইল ঠিকানা দিন:",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = directEmailInput,
+                        onValueChange = { directEmailInput = it },
+                        placeholder = { Text("user@example.com") },
+                        label = { Text("ইউজারের ইমেইল") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = directEmailInput.trim().lowercase()
+                        if (trimmed.isNotBlank()) {
+                            showDirectEmailAdjustDialog = false
+                            emailToAdjustBalance = trimmed
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                    enabled = directEmailInput.trim().isNotBlank()
+                ) {
+                    Text("খুঁজুন ও সংশোধন করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDirectEmailAdjustDialog = false }) {
+                    Text("বাতিল")
+                }
+            }
+        )
+    }
+
+    // Adjust User Balance Dialog
+    if (emailToAdjustBalance != null) {
+        AdjustUserBalanceDialog(
+            userEmail = emailToAdjustBalance!!,
+            userRepository = userRepository,
+            onDismiss = { emailToAdjustBalance = null },
+            onBalanceUpdated = { targetEmail, newBal ->
+                emailToAdjustBalance = null
+                scope.launch {
+                    snackbarHostState.showSnackbar("$targetEmail এর ওয়ালেট ব্যালেন্স ৳ ${"%.2f".format(newBal)} সফলভাবে সেট করা হয়েছে")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -899,7 +989,8 @@ private fun PaymentRequestCard(
     onCopyTrx: (String) -> Unit,
     onApproveClick: () -> Unit,
     onRejectClick: () -> Unit,
-    onVerifySmsClick: () -> Unit
+    onVerifySmsClick: () -> Unit,
+    onAdjustBalanceClick: ((String) -> Unit)? = null
 ) {
     val methodColor = when (request.method.lowercase()) {
         "bkash" -> Color(0xFFE2136E)
@@ -1003,21 +1094,61 @@ private fun PaymentRequestCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // User Email
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = request.email.ifBlank { "অজ্ঞাত ব্যবহারকারী" },
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            // User Email Row + Adjust Balance Action
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = request.email.ifBlank { "অজ্ঞাত ব্যবহারকারী" },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (onAdjustBalanceClick != null && request.email.isNotBlank()) {
+                    Surface(
+                        color = Color(0xFFD97706).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onAdjustBalanceClick(request.email) }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = Color(0xFFD97706),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "ব্যালেন্স ঠিক করুন",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFD97706)
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -1359,4 +1490,171 @@ private fun AdminCoursePolicyCard(
             }
         }
     }
+}
+
+@Composable
+private fun AdjustUserBalanceDialog(
+    userEmail: String,
+    userRepository: UserRepository,
+    onDismiss: () -> Unit,
+    onBalanceUpdated: (String, Double) -> Unit
+) {
+    var currentBalance by remember { mutableStateOf<Double?>(null) }
+    var inputBalance by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(true) }
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(userEmail) {
+        isLoading = true
+        val res = userRepository.getUserBalance(userEmail)
+        res.onSuccess { bal ->
+            currentBalance = bal
+            inputBalance = bal.toString()
+            isLoading = false
+        }.onFailure { ex ->
+            errorMessage = ex.localizedMessage ?: "ব্যালেন্স লোড করা যায়নি"
+            isLoading = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.AccountBalanceWallet,
+                contentDescription = null,
+                tint = Color(0xFFD97706),
+                modifier = Modifier.size(36.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "ইউজার ব্যালেন্স সংশোধন",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "ব্যবহারকারী: $userEmail",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (isLoading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("বর্তমান ব্যালেন্স আনা হচ্ছে...", fontSize = 12.sp)
+                    }
+                } else {
+                    Surface(
+                        color = Color(0xFFFFFBEB),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "বর্তমান ব্যালেন্স:",
+                                fontSize = 13.sp,
+                                color = Color(0xFF92400E)
+                            )
+                            Text(
+                                text = "৳ ${"%.2f".format(currentBalance ?: 0.0)}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB45309)
+                            )
+                        }
+                    }
+
+                    // Quick 0 Tk reset button
+                    OutlinedButton(
+                        onClick = { inputBalance = "0.0" },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        border = BorderStroke(1.dp, Color(0xFFFCA5A5))
+                    ) {
+                        Icon(imageVector = Icons.Default.RotateLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ব্যালেন্স ০.০০ টাকা করুন (Reset to 0)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedTextField(
+                        value = inputBalance,
+                        onValueChange = { inputBalance = it },
+                        label = { Text("নতুন ব্যালেন্স (টাকা)") },
+                        placeholder = { Text("0.0") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage ?: "",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val targetBal = inputBalance.toDoubleOrNull()
+                    if (targetBal != null && targetBal >= 0.0) {
+                        isSaving = true
+                        scope.launch {
+                            val res = userRepository.updateUserBalance(userEmail, targetBal)
+                            isSaving = false
+                            res.onSuccess {
+                                onBalanceUpdated(userEmail, targetBal)
+                            }.onFailure { ex ->
+                                errorMessage = ex.localizedMessage ?: "আপডেট ব্যর্থ হয়েছে"
+                            }
+                        }
+                    } else {
+                        errorMessage = "অনুগ্রহ করে একটি সঠিক টাকার অঙ্ক দিন"
+                    }
+                },
+                enabled = !isLoading && !isSaving && inputBalance.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White)
+                } else {
+                    Text("সংরক্ষণ করুন")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving
+            ) {
+                Text("বাতিল")
+            }
+        }
+    )
 }
