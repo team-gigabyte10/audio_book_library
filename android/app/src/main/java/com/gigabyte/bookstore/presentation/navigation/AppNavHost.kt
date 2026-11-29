@@ -355,7 +355,9 @@ fun AppNavHost(
                 },
                 onOpenPayment = {
                     navController.navigate(Screen.Payment.createRoute("audiobook_bundle"))
-                }
+                },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onNavigateToRegister = { navController.navigate(Screen.Register.route) }
             )
 
         }
@@ -480,7 +482,9 @@ fun AppNavHost(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToReferral = {
                     navController.navigate(Screen.ReferAndEarn.route) { launchSingleTop = true }
-                }
+                },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onNavigateToRegister = { navController.navigate(Screen.Register.route) }
             )
         }
 
@@ -547,6 +551,8 @@ fun AppNavHost(
                 onNavigateToPayment = {
                     navController.navigate(Screen.Payment.createRoute("audiobook_bundle"))
                 },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onNavigateToRegister = { navController.navigate(Screen.Register.route) },
                 onNavigateToPlayer = {
                     val currentBookId = catViewModel.playbackState.value.bookId
                     if (!currentBookId.isNullOrBlank()) {
@@ -717,7 +723,9 @@ fun AppNavHost(
                 onOpenLesson = { lessonId -> navController.navigate(Screen.LearnLesson.createRoute(lessonId)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
                 onOpenTranslator = { langName -> navController.navigate(Screen.LiveTranslator.createRoute(langName)) },
-                onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute(coursePackageId)) }
+                onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute(coursePackageId)) },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onNavigateToRegister = { navController.navigate(Screen.Register.route) }
             )
         }
 
@@ -749,7 +757,9 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onOpenLesson = { lessonId -> navController.navigate(Screen.LearnLesson.createRoute(lessonId)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
-                onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute("mega_bundle")) }
+                onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute("mega_bundle")) },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onNavigateToRegister = { navController.navigate(Screen.Register.route) }
             )
         }
 

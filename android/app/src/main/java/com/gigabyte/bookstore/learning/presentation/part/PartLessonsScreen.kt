@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
@@ -86,7 +87,9 @@ fun PartLessonsScreen(
     onBackClick: () -> Unit,
     onOpenLesson: (String) -> Unit,
     onOpenIntro: (String) -> Unit = {},
-    onNavigateToPayment: (() -> Unit)? = null
+    onNavigateToPayment: (() -> Unit)? = null,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null
 ) {
     val lessons by viewModel.lessons.collectAsStateWithLifecycle()
     val part by viewModel.part.collectAsStateWithLifecycle()
@@ -96,6 +99,8 @@ fun PartLessonsScreen(
     val context = LocalContext.current
     val app = context.applicationContext as? BanglaAudiobookApp
     val appPrefs = app?.appPreferences
+    val isLoggedIn by (appPrefs?.isLoggedIn ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
+    var showGuestAuthPrompt by remember { mutableStateOf(false) }
     val unlockedBundles by (appPrefs?.unlockedBundles ?: MutableStateFlow(emptySet())).collectAsStateWithLifecycle()
     val isAdmin by (appPrefs?.isAdmin ?: MutableStateFlow(false)).collectAsStateWithLifecycle()
     val moduleUpdates by (appPrefs?.unlockedModuleUpdates ?: MutableStateFlow(0L)).collectAsStateWithLifecycle()
@@ -337,7 +342,27 @@ fun PartLessonsScreen(
             },
             onGoPremiumClick = {
                 showUnlockDialog = false
-                onNavigateToPayment?.invoke()
+                if (!isLoggedIn) {
+                    showGuestAuthPrompt = true
+                } else {
+                    onNavigateToPayment?.invoke()
+                }
+            }
+        )
+    }
+
+    if (showGuestAuthPrompt) {
+        GuestAuthPromptDialog(
+            title = "কোর্সটি আনলক করুন",
+            message = "এই কোর্সটি কিনতে ও আজীবন অ্যাক্সেস পেতে আপনার একটি অ্যাকাউন্ট প্রয়োজন। অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।",
+            onDismiss = { showGuestAuthPrompt = false },
+            onLogin = {
+                showGuestAuthPrompt = false
+                onNavigateToLogin?.invoke()
+            },
+            onRegister = {
+                showGuestAuthPrompt = false
+                onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
             }
         )
     }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LocalMall
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -93,6 +94,8 @@ fun BookCategoriesScreen(
     onNavigateToPayment: () -> Unit,
     onNavigateToPlayer: () -> Unit,
     onPlayBook: (String, Int) -> Unit,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -102,6 +105,8 @@ fun BookCategoriesScreen(
 
     val context = LocalContext.current
     val app = context.applicationContext as? BanglaAudiobookApp
+    val isLoggedIn by (app?.appPreferences?.isLoggedIn ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
+    var showGuestAuthPrompt by remember { mutableStateOf(false) }
     val pricingConfig = app?.appPreferences?.pricingConfig?.collectAsStateWithLifecycle()?.value ?: AppPricingConfig()
 
     LaunchedEffect(initialBundleId) {
@@ -236,7 +241,13 @@ fun BookCategoriesScreen(
                             categoryCount = uiState.categoryGroups.size,
                             isUnlocked = uiState.isAudiobookUnlocked,
                             bundlePrice = pricingConfig.getPackagePrice(uiState.selectedBundleId ?: "audiobook_bundle"),
-                            onUnlockClick = onNavigateToPayment,
+                            onUnlockClick = {
+                                if (!isLoggedIn) {
+                                    showGuestAuthPrompt = true
+                                } else {
+                                    onNavigateToPayment()
+                                }
+                            },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
@@ -376,6 +387,22 @@ fun BookCategoriesScreen(
                 }
             }
         }
+    }
+
+    if (showGuestAuthPrompt) {
+        GuestAuthPromptDialog(
+            title = "বই বান্ডেল আনলক করুন",
+            message = "সব বইয়ের অডিও ও মূল পিডিএফ আজীবনের জন্য পেতে আপনার একটি অ্যাকাউন্ট প্রয়োজন। অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।",
+            onDismiss = { showGuestAuthPrompt = false },
+            onLogin = {
+                showGuestAuthPrompt = false
+                onNavigateToLogin?.invoke()
+            },
+            onRegister = {
+                showGuestAuthPrompt = false
+                onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
+            }
+        )
     }
 }
 

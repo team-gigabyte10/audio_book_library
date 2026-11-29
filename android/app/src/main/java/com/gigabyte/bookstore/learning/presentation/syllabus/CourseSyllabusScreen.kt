@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Translate
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.ads.AdConfig
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 import com.gigabyte.bookstore.data.ads.FacebookRewardAdManager
 import com.gigabyte.bookstore.presentation.components.ModuleUnlockDialog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -182,13 +183,17 @@ fun CourseSyllabusScreen(
     onOpenLesson: (String) -> Unit,
     onOpenIntro: (String) -> Unit,
     onOpenTranslator: (String) -> Unit = {},
-    onNavigateToPayment: (() -> Unit)? = null
+    onNavigateToPayment: (() -> Unit)? = null,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val syllabus by viewModel.syllabus.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val application = context.applicationContext as? BanglaAudiobookApp
     val appPrefs = application?.appPreferences
+    val isLoggedIn by (appPrefs?.isLoggedIn ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
+    var showGuestAuthPrompt by remember { mutableStateOf(false) }
     val moduleUpdates by (appPrefs?.unlockedModuleUpdates ?: MutableStateFlow(0L)).collectAsStateWithLifecycle()
     val userStatus by (appPrefs?.userStatus ?: MutableStateFlow("trial")).collectAsStateWithLifecycle()
 
@@ -663,7 +668,27 @@ fun CourseSyllabusScreen(
             },
             onGoPremiumClick = {
                 selectedLockedPart = null
-                onNavigateToPayment?.invoke()
+                if (!isLoggedIn) {
+                    showGuestAuthPrompt = true
+                } else {
+                    onNavigateToPayment?.invoke()
+                }
+            }
+        )
+    }
+
+    if (showGuestAuthPrompt) {
+        GuestAuthPromptDialog(
+            title = "কোর্সটি আনলক করুন",
+            message = "এই কোর্সটি কিনতে ও আজীবন অ্যাক্সেস পেতে আপনার একটি অ্যাকাউন্ট প্রয়োজন। অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।",
+            onDismiss = { showGuestAuthPrompt = false },
+            onLogin = {
+                showGuestAuthPrompt = false
+                onNavigateToLogin?.invoke()
+            },
+            onRegister = {
+                showGuestAuthPrompt = false
+                onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
             }
         )
     }

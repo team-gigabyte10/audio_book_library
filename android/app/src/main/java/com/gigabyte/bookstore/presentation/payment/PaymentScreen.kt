@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,13 +62,16 @@ data class AppCoursePackage(
 fun PaymentScreen(
     initialPackageId: String? = null,
     onNavigateBack: () -> Unit,
-    onNavigateToReferral: (() -> Unit)? = null
+    onNavigateToReferral: (() -> Unit)? = null,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as BanglaAudiobookApp
     val userRepository = remember { UserRepository(context.applicationContext as Application, app.appPreferences) }
     val scope = rememberCoroutineScope()
 
+    val isLoggedIn by app.appPreferences.isLoggedIn.collectAsStateWithLifecycle()
     val userName by app.appPreferences.userName.collectAsStateWithLifecycle()
     val userEmail by app.appPreferences.userEmail.collectAsStateWithLifecycle()
     val userStatus by app.appPreferences.userStatus.collectAsStateWithLifecycle()
@@ -354,7 +359,7 @@ fun PaymentScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && userBalance < 100.0,
+                visible = isLoggedIn && displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && userBalance < 100.0,
                 enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut()
             ) {
@@ -416,6 +421,105 @@ fun PaymentScreen(
             }
         }
     ) { innerPadding ->
+        if (!isLoggedIn) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Spacer(modifier = Modifier.height(24.dp))
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                    Color(0xFFD97706).copy(alpha = 0.2f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(46.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "কোর্স কিনতে অ্যাকাউন্ট প্রয়োজন",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "কোর্স বা বইয়ের বান্ডেল ক্রয় করতে আপনার একটি ভেরিফাইড অ্যাকাউন্ট প্রয়োজন। এতে আপনার কেনা কোর্স আজীবন অ্যাকাউন্টে সংরক্ষিত থাকবে এবং যেকোনো ফোনে লগইন করে অ্যাক্সেস করতে পারবেন।",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                Button(
+                    onClick = { onNavigateToLogin?.invoke() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(imageVector = Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "লগইন করুন (Log In)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedButton(
+                    onClick = { onNavigateToRegister?.invoke() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(imageVector = Icons.Default.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "নতুন অ্যাকাউন্ট তৈরি করুন (Register)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                TextButton(onClick = onNavigateBack) {
+                    Text(text = "এখন নয়, অ্যাপটি ঘুরে দেখুন", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+            return@Scaffold
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()

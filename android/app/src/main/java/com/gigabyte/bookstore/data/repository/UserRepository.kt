@@ -424,6 +424,9 @@ class UserRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val email = appPreferences.userEmail.value.trim().lowercase()
+            if (email.isBlank() || !appPreferences.isLoggedIn.value) {
+                return@withContext Result.failure(Exception("কোর্স বা বই কিনতে প্রথমে লগইন বা রেজিস্ট্রেশন করা আবশ্যক।"))
+            }
             val deviceId = getDeviceId()
             val normalizedTrx = transactionId.trim().replace("\\s+".toRegex(), "").uppercase()
 

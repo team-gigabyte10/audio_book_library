@@ -82,6 +82,7 @@ import com.gigabyte.bookstore.presentation.components.BookCoverView
 import com.gigabyte.bookstore.presentation.components.AppBackground
 import com.gigabyte.bookstore.presentation.components.MiniPlayerBar
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +95,9 @@ fun BookDetailsScreen(
     onOpenFullBook: (String) -> Unit = {},
     onOpenPdf: (String) -> Unit = {},
     onSearchInBook: (String) -> Unit,
-    onOpenPayment: () -> Unit = {}
+    onOpenPayment: () -> Unit = {},
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null
 ) {
 
     val context = LocalContext.current
@@ -110,6 +113,16 @@ fun BookDetailsScreen(
     val unlockedBundles by viewModel.unlockedBundles.collectAsStateWithLifecycle()
     val rewardHours by viewModel.rewardUnlockHours.collectAsStateWithLifecycle()
     val allowRewardAdUnlock by viewModel.allowBookRewardAdUnlock.collectAsStateWithLifecycle()
+    val isLoggedIn by viewModel.appPreferences.isLoggedIn.collectAsStateWithLifecycle()
+    var showGuestAuthPrompt by remember { mutableStateOf(false) }
+
+    val handleOpenPayment: () -> Unit = {
+        if (!isLoggedIn) {
+            showGuestAuthPrompt = true
+        } else {
+            onOpenPayment()
+        }
+    }
 
     val isPdfDownloaded by viewModel.isPdfDownloaded.collectAsStateWithLifecycle()
     val isFullBookDownloaded by viewModel.isFullBookDownloaded.collectAsStateWithLifecycle()
@@ -603,7 +616,7 @@ fun BookDetailsScreen(
             },
             onBuyBundleClick = {
                 showUnlockDialog = false
-                onOpenPayment()
+                handleOpenPayment()
             },
             onDismiss = {
                 if (!isLoadingRewardAd) {
@@ -645,7 +658,7 @@ fun BookDetailsScreen(
                 Button(
                     onClick = {
                         showPaidOnlyPdfDialog = false
-                        onOpenPayment()
+                        handleOpenPayment()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -664,6 +677,22 @@ fun BookDetailsScreen(
                 }
             },
             shape = RoundedCornerShape(18.dp)
+        )
+    }
+
+    if (showGuestAuthPrompt) {
+        GuestAuthPromptDialog(
+            title = "বই বান্ডেল আনলক করুন",
+            message = "সব বইয়ের অডিও ও মূল পিডিএফ আজীবনের জন্য পেতে আপনার একটি অ্যাকাউন্ট প্রয়োজন। অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।",
+            onDismiss = { showGuestAuthPrompt = false },
+            onLogin = {
+                showGuestAuthPrompt = false
+                onNavigateToLogin?.invoke()
+            },
+            onRegister = {
+                showGuestAuthPrompt = false
+                onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
+            }
         )
     }
 }
