@@ -3,6 +3,7 @@ package com.gigabyte.bookstore.presentation.drawer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +35,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.models.AppPricingConfig
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 import com.gigabyte.bookstore.presentation.components.UserQrCodeDialog
 import com.gigabyte.bookstore.ui.theme.DarkStatusBarColor
 import com.gigabyte.bookstore.ui.theme.LightStatusBarColor
+
+private data class GuestAuthPromptData(val title: String, val message: String)
 
 @Composable
 fun AppDrawerContent(
@@ -46,6 +50,9 @@ fun AppDrawerContent(
     userStatus: String,
     userBalance: Double,
     isAdmin: Boolean = false,
+    isGuest: Boolean = false,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null,
     onProfileClick: () -> Unit,
     onLastReadClick: () -> Unit,
     onBookmarksClick: () -> Unit,
@@ -62,6 +69,7 @@ fun AppDrawerContent(
     onLogoutClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    var showGuestAuthPrompt by remember { mutableStateOf<GuestAuthPromptData?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     if (showLogoutConfirm && onLogoutClick != null) {
         LogoutConfirmDialog(
@@ -148,7 +156,7 @@ fun AppDrawerContent(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = userName.take(1).uppercase().ifBlank { "U" },
+                                    text = if (isGuest) "G" else userName.take(1).uppercase().ifBlank { "U" },
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
@@ -159,8 +167,8 @@ fun AppDrawerContent(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = userName.ifBlank { "User" },
-                                    fontSize = 18.sp,
+                                    text = if (isGuest) "অতিথি পাঠক (Guest Visitor)" else userName.ifBlank { "User" },
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
@@ -170,14 +178,14 @@ fun AppDrawerContent(
                                 Spacer(modifier = Modifier.height(2.dp))
 
                                 Text(
-                                    text = userEmail.ifBlank { "No email registered" },
+                                    text = if (isGuest) "লগইন ছাড়াই এক্সপ্লোর করছেন" else userEmail.ifBlank { "No email registered" },
                                     fontSize = 12.sp,
                                     color = Color.White.copy(alpha = 0.85f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
 
-                                if (userInstitute.isNotBlank()) {
+                                if (!isGuest && userInstitute.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -208,7 +216,16 @@ fun AppDrawerContent(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             IconButton(
-                                onClick = { showQrCodeDialog = true },
+                                onClick = {
+                                    if (isGuest) {
+                                        showGuestAuthPrompt = GuestAuthPromptData(
+                                            "কিউআর কোড (QR Code)",
+                                            "আপনার নিজস্ব কিউআর কোড দেখতে ও আইডি শেয়ার করতে অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।"
+                                        )
+                                    } else {
+                                        showQrCodeDialog = true
+                                    }
+                                },
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
@@ -231,65 +248,125 @@ fun AppDrawerContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val isPaid = userStatus.equals("paid", ignoreCase = true) || userStatus.equals("active", ignoreCase = true)
-
-                            // Status Pill
-                            Surface(
-                                color = if (isPaid) Color(0xFF065F46) else Color(0xFF78350F),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.border(
-                                    width = 1.dp,
-                                    color = if (isPaid) Color(0xFF34D399).copy(alpha = 0.6f) else Color(0xFFFBBF24).copy(alpha = 0.6f),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            if (isGuest) {
+                                // Guest Status Pill
+                                Surface(
+                                    color = Color(0xFF374151),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.border(
+                                        width = 1.dp,
+                                        color = Color(0xFF9CA3AF).copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
                                 ) {
-                                    Icon(
-                                        imageVector = if (isPaid) Icons.Default.Verified else Icons.Default.HourglassTop,
-                                        contentDescription = null,
-                                        tint = if (isPaid) Color(0xFF34D399) else Color(0xFFFBBF24),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isPaid) "PRO MEMBER" else "TRIAL USER",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isPaid) Color(0xFFECFDF5) else Color(0xFFFFFBEB)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Explore,
+                                            contentDescription = null,
+                                            tint = Color(0xFFE5E7EB),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "GUEST VISITOR",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFF9FAFB)
+                                        )
+                                    }
                                 }
-                            }
 
-                            // Balance Pill
-                            Surface(
-                                color = Color.White.copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                // Quick Login Button
+                                Surface(
+                                    color = Color(0xFFD97706),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onNavigateToLogin?.invoke() }
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFFD54F),
-                                        modifier = Modifier.size(14.dp)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Login,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "লগইন করুন",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            } else {
+                                val isPaid = userStatus.equals("paid", ignoreCase = true) || userStatus.equals("active", ignoreCase = true)
+
+                                // Status Pill
+                                Surface(
+                                    color = if (isPaid) Color(0xFF065F46) else Color(0xFF78350F),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.border(
+                                        width = 1.dp,
+                                        color = if (isPaid) Color(0xFF34D399).copy(alpha = 0.6f) else Color(0xFFFBBF24).copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(10.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "৳ ${"%.2f".format(userBalance)}",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPaid) Icons.Default.Verified else Icons.Default.HourglassTop,
+                                            contentDescription = null,
+                                            tint = if (isPaid) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isPaid) "PRO MEMBER" else "TRIAL USER",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isPaid) Color(0xFFECFDF5) else Color(0xFFFFFBEB)
+                                        )
+                                    }
+                                }
+
+                                // Balance Pill
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.border(
+                                        width = 1.dp,
+                                        color = Color.White.copy(alpha = 0.25f),
+                                        shape = RoundedCornerShape(10.dp)
                                     )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFFD54F),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "৳ ${"%.2f".format(userBalance)}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -310,7 +387,16 @@ fun AppDrawerContent(
                 DrawerMenuItem(
                     icon = Icons.Default.AccountCircle,
                     title = "প্রোফাইল আপডেট (Profile Update)",
-                    onClick = onProfileClick
+                    onClick = {
+                        if (isGuest) {
+                            showGuestAuthPrompt = GuestAuthPromptData(
+                                "প্রোফাইল আপডেট",
+                                "প্রোফাইল তথ্য ও ডিভাইস নিরাপত্তা নিশ্চিত করতে লগইন বা রেজিস্ট্রেশন করুন।"
+                            )
+                        } else {
+                            onProfileClick()
+                        }
+                    }
                 )
 
                 DrawerMenuItem(
@@ -342,13 +428,31 @@ fun AppDrawerContent(
                 DrawerMenuItem(
                     icon = Icons.Default.CardGiftcard,
                     title = "রেফার, ওয়ালেট ও আয় (Refer & Wallet)",
-                    onClick = onReferAndEarnClick ?: onReferralClick
+                    onClick = {
+                        if (isGuest) {
+                            showGuestAuthPrompt = GuestAuthPromptData(
+                                "রেফার, ওয়ালেট ও আয়",
+                                "রেফারেল কমিশন আয় করতে ও ওয়ালেট ব্যালেন্স উইথড্র করতে অ্যাকাউন্ট থাকা প্রয়োজন।"
+                            )
+                        } else {
+                            (onReferAndEarnClick ?: onReferralClick).invoke()
+                        }
+                    }
                 )
 
                 DrawerMenuItem(
                     icon = Icons.Default.Payment,
                     title = "পেমেন্ট নির্দেশনা (Payment Info)",
-                    onClick = onPaymentClick
+                    onClick = {
+                        if (isGuest) {
+                            showGuestAuthPrompt = GuestAuthPromptData(
+                                "পেমেন্ট ও বই আনলক",
+                                "বই বা কোর্স কিনতে আপনার অ্যাকাউন্ট প্রয়োজন, যাতে পেমেন্ট অনুমোদন পাওয়ার পর আজীবন এক্সেস সংরক্ষিত থাকে।"
+                            )
+                        } else {
+                            onPaymentClick()
+                        }
+                    }
                 )
 
                 if (isAdmin) {
@@ -377,7 +481,13 @@ fun AppDrawerContent(
                     onClick = onAboutUsClick
                 )
 
-                if (onLogoutClick != null) {
+                if (isGuest) {
+                    DrawerMenuItem(
+                        icon = Icons.Default.Login,
+                        title = "লগইন / রেজিস্ট্রেশন (Login / Register)",
+                        onClick = { onNavigateToLogin?.invoke() }
+                    )
+                } else if (onLogoutClick != null) {
                     DrawerMenuItem(
                         icon = Icons.AutoMirrored.Filled.Logout,
                         title = "লগআউট (Logout)",
@@ -429,6 +539,22 @@ fun AppDrawerContent(
                 userName = userName,
                 userEmail = userEmail,
                 onDismiss = { showQrCodeDialog = false }
+            )
+        }
+
+        showGuestAuthPrompt?.let { promptData ->
+            GuestAuthPromptDialog(
+                title = promptData.title,
+                message = promptData.message,
+                onDismiss = { showGuestAuthPrompt = null },
+                onLogin = {
+                    showGuestAuthPrompt = null
+                    onNavigateToLogin?.invoke()
+                },
+                onRegister = {
+                    showGuestAuthPrompt = null
+                    onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
+                }
             )
         }
     }

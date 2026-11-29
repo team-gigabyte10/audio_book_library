@@ -45,6 +45,7 @@ import com.gigabyte.bookstore.ui.theme.GoldenAccent
 fun RegisterScreen(
     onRegistrationSuccess: () -> Unit,
     onNavigateToLogin: (() -> Unit)? = null,
+    onExploreAsGuest: () -> Unit = {},
     viewModel: RegisterViewModel = viewModel()
 ) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -767,6 +768,37 @@ fun RegisterScreen(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 6. EXPLORE AS GUEST (FLOATING USER)
+            OutlinedButton(
+                onClick = onExploreAsGuest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.2.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Explore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "লগইন ছাড়াই অ্যাপ ঘুরে দেখুন (Explore as Guest)",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))

@@ -62,6 +62,11 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
 
             // 1. Check if user is logged in locally
             if (!appPreferences.isLoggedIn.value) {
+                if (appPreferences.isGuestMode.value) {
+                    enforceMinimumSplashDuration()
+                    _state.value = InitialSyncState.Ready
+                    return@launch
+                }
                 enforceMinimumSplashDuration()
                 _state.value = InitialSyncState.NeedRegistration
                 return@launch

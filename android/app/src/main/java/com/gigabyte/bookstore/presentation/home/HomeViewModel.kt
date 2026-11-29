@@ -69,6 +69,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val referralCode: StateFlow<String> = app.appPreferences.referralCode
     val unlockedBundles: StateFlow<Set<String>> = app.appPreferences.unlockedBundles
     val isAdmin: StateFlow<Boolean> = app.appPreferences.isAdmin
+    val isLoggedIn: StateFlow<Boolean> = app.appPreferences.isLoggedIn
+    val isGuestMode: StateFlow<Boolean> = app.appPreferences.isGuestMode
 
     /** Active announcement/notice for home screen marquee banner */
     val activeNotice: StateFlow<AppNotice?> = homeRepository.getActiveNoticeFlow()

@@ -81,6 +81,7 @@ import com.gigabyte.bookstore.presentation.components.CourseCountry
 import com.gigabyte.bookstore.presentation.components.FacebookBannerAd
 import com.gigabyte.bookstore.data.ads.AdConfig
 import com.gigabyte.bookstore.presentation.components.ExitConfirmationDialog
+import com.gigabyte.bookstore.presentation.components.GuestAuthPromptDialog
 import com.gigabyte.bookstore.presentation.components.MiniPlayerBar
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
 import com.gigabyte.bookstore.presentation.drawer.AboutUsDialog
@@ -129,6 +130,8 @@ fun HomeScreen(
     onNavigateToMotivationalStories: () -> Unit = {},
     onNavigateToCommunicationSkills: () -> Unit = {},
     onLogout: (() -> Unit)? = null,
+    onNavigateToLogin: (() -> Unit)? = null,
+    onNavigateToRegister: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -145,10 +148,13 @@ fun HomeScreen(
     val referralCode by viewModel.referralCode.collectAsStateWithLifecycle()
     val unlockedBundles by viewModel.unlockedBundles.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val isGuest = !isLoggedIn
     val activeNotice by viewModel.activeNotice.collectAsStateWithLifecycle()
 
     var showNoticeManagementDialog by remember { mutableStateOf(false) }
     var showBookPolicyDialog by remember { mutableStateOf(false) }
+    var showGuestAuthPrompt by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val isAudiobookUnlocked = remember(userStatus, unlockedBundles) {
         viewModel.isBundleUnlocked("audiobook_bundle")
@@ -224,6 +230,15 @@ fun HomeScreen(
                 userStatus = userStatus,
                 userBalance = userBalance,
                 isAdmin = isAdmin,
+                isGuest = isGuest,
+                onNavigateToLogin = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToLogin?.invoke()
+                },
+                onNavigateToRegister = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
+                },
                 onProfileClick = {
                     scope.launch { drawerState.close() }
                     showProfileDialog = true
@@ -735,8 +750,15 @@ fun HomeScreen(
                         viewModel.playCourseLesson(course, firstLesson)
                     }
                 } else {
-                    val targetPkgId = if (course.language.equals("Japanese", ignoreCase = true)) "japanese_course" else "english_course"
-                    onNavigateToPayment(targetPkgId)
+                    if (isGuest) {
+                        showGuestAuthPrompt = Pair(
+                            "কোর্সটি আনলক করুন",
+                            "এই কোর্সটি কিনতে ও আজীবন এক্সেস পেতে অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।"
+                        )
+                    } else {
+                        val targetPkgId = if (course.language.equals("Japanese", ignoreCase = true)) "japanese_course" else "english_course"
+                        onNavigateToPayment(targetPkgId)
+                    }
                 }
             },
             onPlayLesson = { clickedCourse, lesson ->
@@ -749,8 +771,15 @@ fun HomeScreen(
                     viewModel.playCourseLesson(clickedCourse, lesson)
                 } else {
                     selectedCourse = null
-                    val targetPkgId = if (clickedCourse.language.equals("Japanese", ignoreCase = true)) "japanese_course" else "english_course"
-                    onNavigateToPayment(targetPkgId)
+                    if (isGuest) {
+                        showGuestAuthPrompt = Pair(
+                            "লেসনটি আনলক করুন",
+                            "এই লেসনটি শুনতে ও ফুল কোর্স আনলক করতে অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।"
+                        )
+                    } else {
+                        val targetPkgId = if (clickedCourse.language.equals("Japanese", ignoreCase = true)) "japanese_course" else "english_course"
+                        onNavigateToPayment(targetPkgId)
+                    }
                 }
             }
         )
@@ -828,6 +857,23 @@ fun HomeScreen(
             },
             onDismiss = {
                 showExitDialog = false
+            }
+        )
+    }
+
+    // Guest Auth Prompt Dialog
+    showGuestAuthPrompt?.let { (promptTitle, promptMessage) ->
+        GuestAuthPromptDialog(
+            title = promptTitle,
+            message = promptMessage,
+            onDismiss = { showGuestAuthPrompt = null },
+            onLogin = {
+                showGuestAuthPrompt = null
+                onNavigateToLogin?.invoke()
+            },
+            onRegister = {
+                showGuestAuthPrompt = null
+                onNavigateToRegister?.invoke() ?: onNavigateToLogin?.invoke()
             }
         )
     }

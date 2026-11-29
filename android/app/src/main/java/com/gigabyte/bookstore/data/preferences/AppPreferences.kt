@@ -202,6 +202,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LEARN_TRANSLATOR_HISTORY = "learn_translator_history"
 
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
+        private const val KEY_IS_GUEST_MODE = "is_guest_mode"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_USER_INSTITUTE = "user_institute"
@@ -280,6 +281,14 @@ class AppPreferences(context: Context) {
     // User session flows
     private val _isLoggedIn = MutableStateFlow(prefs.getBoolean(KEY_IS_LOGGED_IN, false))
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
+
+    private val _isGuestMode = MutableStateFlow(prefs.getBoolean(KEY_IS_GUEST_MODE, false))
+    val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
+
+    fun setGuestMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IS_GUEST_MODE, enabled).apply()
+        _isGuestMode.value = enabled
+    }
 
     private val _unlockedBundles = MutableStateFlow<Set<String>>(
         prefs.getStringSet(KEY_UNLOCKED_BUNDLES, emptySet()) ?: emptySet()
@@ -650,6 +659,7 @@ class AppPreferences(context: Context) {
     ) {
         prefs.edit()
             .putBoolean(KEY_IS_LOGGED_IN, true)
+            .putBoolean(KEY_IS_GUEST_MODE, false)
             .putString(KEY_USER_NAME, name)
             .putString(KEY_USER_EMAIL, email)
             .putString(KEY_USER_INSTITUTE, institute)
@@ -666,6 +676,7 @@ class AppPreferences(context: Context) {
             .apply()
 
         _isLoggedIn.value = true
+        _isGuestMode.value = false
         _userName.value = name
         _userEmail.value = email
         _userInstitute.value = institute
@@ -722,6 +733,7 @@ class AppPreferences(context: Context) {
     fun clearUserSession() {
         prefs.edit()
             .putBoolean(KEY_IS_LOGGED_IN, false)
+            .putBoolean(KEY_IS_GUEST_MODE, false)
             .remove(KEY_USER_NAME)
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_STATUS)
@@ -734,6 +746,7 @@ class AppPreferences(context: Context) {
             .apply()
 
         _isLoggedIn.value = false
+        _isGuestMode.value = false
         _userName.value = ""
         _userEmail.value = ""
         _userStatus.value = "trial"

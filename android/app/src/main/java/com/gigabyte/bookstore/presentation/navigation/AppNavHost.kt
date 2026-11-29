@@ -139,6 +139,12 @@ fun AppNavHost(
                 },
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route) { launchSingleTop = true }
+                },
+                onExploreAsGuest = {
+                    (application as BanglaAudiobookApp).appPreferences.setGuestMode(true)
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -156,6 +162,12 @@ fun AppNavHost(
                         navController.navigate(Screen.Login.route) {
                             popUpTo(Screen.Register.route) { inclusive = true }
                         }
+                    }
+                },
+                onExploreAsGuest = {
+                    (application as BanglaAudiobookApp).appPreferences.setGuestMode(true)
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Register.route) { inclusive = true }
                     }
                 }
             )
@@ -247,7 +259,13 @@ fun AppNavHost(
                 onNavigateToCommunicationSkills = {
                     navController.navigate(Screen.CommunicationSkills.route)
                 },
-                onLogout = { logout(application, navController) }
+                onLogout = { logout(application, navController) },
+                onNavigateToLogin = {
+                    navController.navigate(Screen.Login.route)
+                },
+                onNavigateToRegister = {
+                    navController.navigate(Screen.Register.route)
+                }
             )
         }
 
