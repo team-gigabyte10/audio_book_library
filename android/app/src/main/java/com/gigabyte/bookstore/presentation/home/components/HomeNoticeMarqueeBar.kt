@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,14 +71,17 @@ fun HomeNoticeMarqueeBar(
 
     var showDetailDialog by remember { mutableStateOf(false) }
 
+    val isDark = isSystemInDarkTheme()
     val accentAmber = Color(0xFFD97706)
-    val containerBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    val textMarqueeColor = MaterialTheme.colorScheme.onSurface
+    // Premium Warm Golden Amber background
+    val containerBg = if (isDark) Color(0xFF2E1B02) else Color(0xFFFEF3C7)
+    val textMarqueeColor = if (isDark) Color(0xFFFDE68A) else Color(0xFF78350F)
+    val borderColor = if (isDark) Color(0xFFD97706).copy(alpha = 0.65f) else Color(0xFFF59E0B).copy(alpha = 0.6f)
 
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = containerBg),
-        border = BorderStroke(1.dp, accentAmber.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -142,13 +146,13 @@ fun HomeNoticeMarqueeBar(
             if (isAdmin) {
                 Surface(
                     shape = CircleShape,
-                    color = accentAmber.copy(alpha = 0.15f),
+                    color = accentAmber.copy(alpha = if (isDark) 0.35f else 0.2f),
                     modifier = Modifier.clickable { onAdminManageClick() }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "নোটিশ সম্পাদনা",
-                        tint = accentAmber,
+                        tint = if (isDark) Color(0xFFFCD34D) else accentAmber,
                         modifier = Modifier
                             .padding(5.dp)
                             .size(14.dp)
