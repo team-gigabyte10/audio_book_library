@@ -139,12 +139,16 @@ class BanglaAudiobookApp : Application() {
 
         // Initialize Meta Audience Network (Facebook Ads)
         try {
-            com.facebook.ads.AudienceNetworkAds.initialize(this)
             if (BuildConfig.DEBUG && com.gigabyte.bookstore.data.ads.AdConfig.isTestMode) {
                 com.facebook.ads.AdSettings.setTestMode(true)
             } else {
                 com.facebook.ads.AdSettings.setTestMode(false)
             }
+            com.facebook.ads.AudienceNetworkAds.buildInitSettings(this)
+                .withInitListener { result ->
+                    android.util.Log.d("BanglaAudiobookApp", "Audience Network SDK initialized: isSuccess=${result.isSuccess}, message=${result.message}")
+                }
+                .initialize()
         } catch (e: Exception) {
             android.util.Log.e("BanglaAudiobookApp", "Failed to initialize Audience Network SDK", e)
         }

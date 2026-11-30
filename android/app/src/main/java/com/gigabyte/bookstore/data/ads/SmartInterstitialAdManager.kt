@@ -26,6 +26,7 @@ private const val TAG = "SmartInterstitialAdManager"
 class SmartInterstitialAdManager private constructor(private val context: Context) {
 
     private var interstitialAd: InterstitialAd? = null
+    private var metaInterstitialAd: com.facebook.ads.InterstitialAd? = null
     private var isLoading = false
     private var lastShownTime: Long = 0L
 
@@ -60,16 +61,52 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
                 }
 
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                    Log.w(TAG, "Smart Interstitial preload failed: ${loadAdError.message} (code: ${loadAdError.code})")
+                    Log.w(TAG, "Smart Interstitial preload failed: ${loadAdError.message} (code: ${loadAdError.code}). Trying Meta direct preload...")
                     interstitialAd = null
                     isLoading = false
+                    preloadMetaDirectInterstitial()
                 }
             }
         )
     }
 
+    private fun preloadMetaDirectInterstitial() {
+        try {
+            val fbAd = com.facebook.ads.InterstitialAd(context, AdConfig.FB_INTERSTITIAL_PLACEMENT_ID)
+            val fbListener = object : com.facebook.ads.InterstitialAdListener {
+                override fun onInterstitialDisplayed(ad: com.facebook.ads.Ad?) {
+                    Log.d(TAG, "Meta Direct Interstitial shown.")
+                }
+
+                override fun onInterstitialDismissed(ad: com.facebook.ads.Ad?) {
+                    Log.d(TAG, "Meta Direct Interstitial dismissed.")
+                    metaInterstitialAd = null
+                    lastShownTime = System.currentTimeMillis()
+                    actionCounter = 0
+                    preloadAd()
+                }
+
+                override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
+                    Log.w(TAG, "Meta Direct Interstitial preload failed: ${error?.errorMessage} (code: ${error?.errorCode})")
+                    metaInterstitialAd = null
+                }
+
+                override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
+                    Log.d(TAG, "Meta Direct Interstitial preloaded successfully via Fallback!")
+                    metaInterstitialAd = fbAd
+                }
+
+                override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
+                override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
+            }
+            fbAd.loadAd(fbAd.buildLoadAdConfig().withAdListener(fbListener).build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception preloading Meta direct interstitial", e)
+        }
+    }
+
     fun isAdReady(): Boolean {
-        return interstitialAd != null
+        return (interstitialAd != null) || (metaInterstitialAd?.isAdLoaded == true)
     }
 
     /**
@@ -145,6 +182,18 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
         // Safety 5: Check if ad is cached and ready
         val currentAd = interstitialAd
         if (currentAd == null) {
+            val fbAd = metaInterstitialAd
+            if (fbAd != null && fbAd.isAdLoaded) {
+                Log.d(TAG, "Showing preloaded Meta Direct Interstitial (Fallback active)!")
+                try {
+                    fbAd.show()
+                    onAdClosed()
+                    return
+                } catch (e: Exception) {
+                    Log.e(TAG, "Exception showing Meta direct interstitial", e)
+                }
+            }
+
             Log.d(TAG, "Interstitial not ready yet. Preloading...")
             onAdClosed()
             preloadAd()

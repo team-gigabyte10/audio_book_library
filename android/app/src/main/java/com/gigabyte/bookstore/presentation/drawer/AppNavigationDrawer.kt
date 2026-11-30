@@ -405,14 +405,6 @@ fun AppDrawerContent(
                     onClick = onBookmarksClick
                 )
 
-                if (onCommunicationSkillsClick != null) {
-                    DrawerMenuItem(
-                        icon = Icons.Default.RecordVoiceOver,
-                        title = "যোগাযোগ ও মন জয় করার টেকনিক",
-                        onClick = onCommunicationSkillsClick
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(8.dp))
 
                 HorizontalDivider(

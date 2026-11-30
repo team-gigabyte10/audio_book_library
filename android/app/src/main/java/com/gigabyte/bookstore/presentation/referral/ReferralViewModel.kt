@@ -47,6 +47,7 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             _uiState.value = ReferralUiState.Loading
+            userRepository.refreshUserProfile()
             val statsResult = userRepository.getReferralStats(userEmail)
             val withdrawalsResult = userRepository.getMyWithdrawalRequests()
 
@@ -92,6 +93,7 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
             result.fold(
                 onSuccess = {
                     _actionMessage.value = "উত্তোলন অনুরোধ সফল হয়েছে! দ্রুতই আপনার একাউন্টে টাকা পাঠানো হবে।"
+                    userRepository.refreshUserProfile()
                     loadData()
                 },
                 onFailure = { error ->

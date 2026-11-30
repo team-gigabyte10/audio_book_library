@@ -20,6 +20,7 @@ private const val TAG = "AdMobRewardAdManager"
 class FacebookRewardAdManager(private val context: Context) {
 
     private var admobRewardedAd: RewardedAd? = null
+    private var metaRewardedVideoAd: com.facebook.ads.RewardedVideoAd? = null
     private var isAdLoaded = false
     private var isAdLoading = false
 
@@ -80,17 +81,114 @@ class FacebookRewardAdManager(private val context: Context) {
                 }
 
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                    Log.w(TAG, "Silent preload failed: ${loadAdError.message} (code: ${loadAdError.code})")
+                    Log.w(TAG, "AdMob Rewarded preload failed: ${loadAdError.message} (code: ${loadAdError.code}). Trying Meta direct preload...")
                     admobRewardedAd = null
-                    isAdLoaded = false
-                    isAdLoading = false
+                    preloadMetaDirectRewardedAd()
                 }
             }
         )
     }
 
     fun isAdReady(): Boolean {
-        return isAdLoaded && admobRewardedAd != null
+        return (isAdLoaded && admobRewardedAd != null) || (metaRewardedVideoAd?.isAdLoaded == true)
+    }
+
+    private fun preloadMetaDirectRewardedAd() {
+        try {
+            val fbAd = com.facebook.ads.RewardedVideoAd(context, AdConfig.FB_REWARDED_PLACEMENT_ID)
+            val listener = object : com.facebook.ads.RewardedVideoAdListener {
+                override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
+                    Log.w(TAG, "Meta Direct Rewarded preload failed: ${error?.errorMessage} (code: ${error?.errorCode})")
+                    metaRewardedVideoAd = null
+                    isAdLoading = false
+                    isAdLoaded = false
+                }
+
+                override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
+                    Log.d(TAG, "Meta Direct Rewarded video preloaded successfully via Fallback!")
+                    metaRewardedVideoAd = fbAd
+                    isAdLoaded = true
+                    isAdLoading = false
+                }
+
+                override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
+                override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
+                override fun onRewardedVideoCompleted() {
+                    Log.d(TAG, "User completed Meta direct video. Reward earned!")
+                    dispatchRewardEarned()
+                }
+
+                override fun onRewardedVideoClosed() {
+                    Log.d(TAG, "Meta Direct Rewarded video dismissed.")
+                    isAdLoaded = false
+                    metaRewardedVideoAd = null
+                    dispatchClosed()
+                    preloadAd()
+                }
+            }
+            fbAd.loadAd(fbAd.buildLoadAdConfig().withAdListener(listener).build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception preloading Meta direct rewarded ad", e)
+            isAdLoading = false
+            isAdLoaded = false
+        }
+    }
+
+    private fun showMetaDirectRewardedAd(activity: Activity) {
+        val cachedFb = metaRewardedVideoAd
+        if (cachedFb != null && cachedFb.isAdLoaded) {
+            Log.d(TAG, "Showing preloaded Meta Direct Rewarded Ad...")
+            try {
+                cachedFb.show(cachedFb.buildShowAdConfig().build())
+            } catch (e: Exception) {
+                Log.e(TAG, "Exception showing cached Meta rewarded ad", e)
+                dispatchError("বিজ্ঞাপন দেখানো সম্ভব হয়নি")
+            }
+            return
+        }
+
+        Log.w(TAG, "AdMob failed, attempting fresh direct load & show via Meta Audience Network SDK...")
+        isAdLoading = true
+        val fbAd = com.facebook.ads.RewardedVideoAd(activity, AdConfig.FB_REWARDED_PLACEMENT_ID)
+        val listener = object : com.facebook.ads.RewardedVideoAdListener {
+            override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
+                isAdLoading = false
+                isAdLoaded = false
+                Log.w(TAG, "Meta Direct Rewarded Ad failed to load: ${error?.errorMessage}")
+                dispatchError(error?.errorMessage ?: "বিজ্ঞাপন লোড করা যায়নি")
+            }
+
+            override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
+                isAdLoading = false
+                isAdLoaded = true
+                Log.d(TAG, "Meta Direct Rewarded Ad loaded, showing now!")
+                try {
+                    fbAd.show(fbAd.buildShowAdConfig().build())
+                } catch (e: Exception) {
+                    dispatchError("বিজ্ঞাপন দেখানো সম্ভব হয়নি")
+                }
+            }
+
+            override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
+            override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
+            override fun onRewardedVideoCompleted() {
+                dispatchRewardEarned()
+            }
+
+            override fun onRewardedVideoClosed() {
+                isAdLoaded = false
+                metaRewardedVideoAd = null
+                dispatchClosed()
+                preloadAd()
+            }
+        }
+
+        try {
+            fbAd.loadAd(fbAd.buildLoadAdConfig().withAdListener(listener).build())
+        } catch (e: Exception) {
+            isAdLoading = false
+            dispatchError("বিজ্ঞাপন সার্ভিস প্রস্তুত নয়")
+        }
     }
 
     /**
@@ -127,11 +225,10 @@ class FacebookRewardAdManager(private val context: Context) {
                 }
 
                 override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                    Log.e(TAG, "Ad failed to show: ${adError.message}")
+                    Log.e(TAG, "Ad failed to show: ${adError.message}. Triggering Meta direct fallback...")
                     isAdLoaded = false
                     admobRewardedAd = null
-                    dispatchError(adError.message)
-                    preloadAd(placementId)
+                    showMetaDirectRewardedAd(activity)
                 }
             }
 
@@ -141,10 +238,12 @@ class FacebookRewardAdManager(private val context: Context) {
                     dispatchRewardEarned()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Exception while showing rewarded ad", e)
-                dispatchError(e.localizedMessage ?: "বিজ্ঞাপন দেখানো সম্ভব হয়নি")
-                preloadAd(placementId)
+                Log.e(TAG, "Exception while showing rewarded ad. Triggering Meta direct fallback...", e)
+                showMetaDirectRewardedAd(activity)
             }
+        } else if (metaRewardedVideoAd != null && metaRewardedVideoAd?.isAdLoaded == true) {
+            Log.d(TAG, "Showing preloaded Meta Direct Rewarded Ad...")
+            showMetaDirectRewardedAd(activity)
         } else {
             // Ad not ready: try to load and notify caller
             Log.w(TAG, "Ad was not preloaded, attempting direct load & show via AdMob")
@@ -171,8 +270,7 @@ class FacebookRewardAdManager(private val context: Context) {
                             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                                 isAdLoaded = false
                                 admobRewardedAd = null
-                                dispatchError(adError.message)
-                                preloadAd(placementId)
+                                showMetaDirectRewardedAd(activity)
                             }
                         }
 
@@ -181,15 +279,15 @@ class FacebookRewardAdManager(private val context: Context) {
                                 dispatchRewardEarned()
                             }
                         } catch (e: Exception) {
-                            dispatchError("বিজ্ঞাপন দেখানো সম্ভব হয়নি")
+                            showMetaDirectRewardedAd(activity)
                         }
                     }
 
                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
                         isAdLoading = false
                         isAdLoaded = false
-                        Log.w(TAG, "Fresh ad load failed: ${loadAdError.message}")
-                        dispatchError(loadAdError.message)
+                        Log.w(TAG, "Fresh AdMob load failed: ${loadAdError.message}. Triggering Meta direct fallback...")
+                        showMetaDirectRewardedAd(activity)
                     }
                 }
             )

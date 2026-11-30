@@ -734,12 +734,60 @@ class UserRepository(
         }
     }
 
+    /**
+     * Refreshes the authenticated user's profile, balance, status, unlocked bundles, and wallet PIN from Firestore.
+     * Updates AppPreferences so the entire UI displays live real-time values.
+     */
+    suspend fun refreshUserProfile(): Result<Double> = withContext(Dispatchers.IO) {
+        try {
+            val email = appPreferences.userEmail.value.trim().lowercase()
+            if (email.isBlank() || !appPreferences.isLoggedIn.value) {
+                return@withContext Result.failure(Exception("অনুগ্রহ করে প্রথমে লগইন করুন"))
+            }
+            val userRef = firestore.collection("users").document(email)
+            val doc = userRef.get().await()
+            if (!doc.exists()) {
+                return@withContext Result.failure(Exception("ব্যবহারকারী অ্যাকাউন্ট পাওয়া যায়নি"))
+            }
+
+            val balance = doc.getDouble("balance") ?: 0.0
+            val status = doc.getString("status") ?: "trial"
+            val currentDate = User.getCurrentFormattedDate()
+
+            val rawBundles = (doc.get("unlockedBundles") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+            val rawCourses = (doc.get("assignedCourses") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+            val bundlesSet = rawBundles.map { com.gigabyte.bookstore.data.preferences.AppPreferences.normalizeBundleId(it) }.toMutableSet()
+            bundlesSet.addAll(rawCourses.map { com.gigabyte.bookstore.data.preferences.AppPreferences.normalizeBundleId(it) })
+            if (status.equals("paid", ignoreCase = true) && bundlesSet.isEmpty()) {
+                bundlesSet.add("audiobook_bundle")
+            }
+            appPreferences.setUnlockedBundles(bundlesSet)
+
+            val walletPin = doc.getString("walletPin") ?: ""
+            if (walletPin.isNotBlank()) {
+                appPreferences.saveWalletPin(walletPin)
+            }
+
+            appPreferences.updateUserStatus(status, balance, currentDate)
+
+            val isAdmin = isUserAdmin(doc, email)
+            appPreferences.setIsAdmin(isAdmin)
+
+            Result.success(balance)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
+    }
+
     suspend fun getReferralStats(userEmail: String): Result<ReferralStats> = withContext(Dispatchers.IO) {
         try {
             val normalizedEmail = userEmail.trim().lowercase()
             val userDoc = firestore.collection("users").document(normalizedEmail).get().await()
             val myReferralCode = userDoc.getString("referralCode") ?: appPreferences.referralCode.value
             val currentBalance = userDoc.getDouble("balance") ?: appPreferences.userBalance.value
+            val currentStatus = userDoc.getString("status") ?: appPreferences.userStatus.value
+            appPreferences.updateUserStatus(currentStatus, currentBalance, User.getCurrentFormattedDate())
 
             // 1. Get all referral rewards credited to this user
             val rewardsSnap = firestore.collection("referral_rewards")

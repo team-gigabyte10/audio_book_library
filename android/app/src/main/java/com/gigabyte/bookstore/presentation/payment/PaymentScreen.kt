@@ -33,6 +33,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -270,6 +271,12 @@ fun PaymentScreen(
     var isResettingPin by remember { mutableStateOf(false) }
     var resetPinError by remember { mutableStateOf<String?>(null) }
 
+    var isPinVisibleSet by remember { mutableStateOf(false) }
+    var isPinVisibleConfirm by remember { mutableStateOf(false) }
+    var isPinVisibleEnter by remember { mutableStateOf(false) }
+    var isPinVisibleReset by remember { mutableStateOf(false) }
+    var isRefreshingBalance by remember { mutableStateOf(false) }
+
     val displayedPackages = remember(packages, unlockedBundles, isGiftMode) {
         if (isGiftMode) {
             packages
@@ -329,10 +336,23 @@ fun PaymentScreen(
         )
     }
 
+    val reloadProfileAndBalance: () -> Unit = {
+        if (isLoggedIn && !isRefreshingBalance) {
+            isRefreshingBalance = true
+            scope.launch {
+                userRepository.refreshUserProfile()
+                isRefreshingBalance = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         val config = userRepository.getPaymentNumbers()
         paymentNumbers = config.numbers
         paymentTypes = config.types
+        if (isLoggedIn) {
+            userRepository.refreshUserProfile()
+        }
     }
 
     Scaffold(
@@ -353,6 +373,28 @@ fun PaymentScreen(
                             imageVector = Icons.Default.ArrowBack,
                             contentDescription = "ফিরে যান"
                         )
+                    }
+                },
+                actions = {
+                    if (isLoggedIn) {
+                        IconButton(
+                            onClick = { reloadProfileAndBalance() },
+                            enabled = !isRefreshingBalance
+                        ) {
+                            if (isRefreshingBalance) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "ব্যালেন্স ও ডেটা রিলোড করুন",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
             )
@@ -579,11 +621,34 @@ fun PaymentScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "রেফারেল ওয়ালেট ব্যালেন্স:",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "রেফারেল ওয়ালেট ব্যালেন্স:",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IconButton(
+                                onClick = { reloadProfileAndBalance() },
+                                modifier = Modifier.size(24.dp),
+                                enabled = !isRefreshingBalance
+                            ) {
+                                if (isRefreshingBalance) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 1.5.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "ব্যালেন্স রিফ্রেশ করুন",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = "৳ ${"%.2f".format(userBalance)}",
                             fontSize = 16.sp,
@@ -1432,6 +1497,7 @@ fun PaymentScreen(
                                 isWalletPurchasing = false
                                 showWalletConfirmDialog = false
                                 if (res.isSuccess) {
+                                    userRepository.refreshUserProfile()
                                     Toast.makeText(
                                         context,
                                         "🎉 অভিনন্দন! '${selectedPackage.title}' কোর্সটি সফলভাবে আনলক হয়েছে!",
@@ -1623,6 +1689,7 @@ fun PaymentScreen(
                                     )
                                     isSubmitting = false
                                     if (res.isSuccess) {
+                                        userRepository.refreshUserProfile()
                                         showPaymentCheckoutDialog = false
                                         paymentSuccessPackageTitle = selectedPackage.title
                                         Toast.makeText(context, "অনুরোধ সফলভাবে পাঠানো হয়েছে!", Toast.LENGTH_SHORT).show()
@@ -1709,7 +1776,15 @@ fun PaymentScreen(
                             onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) enteredPinText = it },
                             label = { Text("৪-ডিজিট নতুন পিন") },
                             placeholder = { Text("যেমন: 1234") },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (isPinVisibleSet) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { isPinVisibleSet = !isPinVisibleSet }) {
+                                    Icon(
+                                        imageVector = if (isPinVisibleSet) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (isPinVisibleSet) "পিন লুকান" else "পিন দেখুন"
+                                    )
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1719,7 +1794,15 @@ fun PaymentScreen(
                             onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) confirmPinText = it },
                             label = { Text("পিন পুনরায় নিশ্চিত করুন") },
                             placeholder = { Text("একই পিন আবার লিখুন") },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (isPinVisibleConfirm) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { isPinVisibleConfirm = !isPinVisibleConfirm }) {
+                                    Icon(
+                                        imageVector = if (isPinVisibleConfirm) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (isPinVisibleConfirm) "পিন লুকান" else "পিন দেখুন"
+                                    )
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1799,7 +1882,15 @@ fun PaymentScreen(
                             },
                             label = { Text("৪-ডিজিটের ওয়ালেট পিন দিন") },
                             placeholder = { Text("••••") },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (isPinVisibleEnter) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { isPinVisibleEnter = !isPinVisibleEnter }) {
+                                    Icon(
+                                        imageVector = if (isPinVisibleEnter) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (isPinVisibleEnter) "পিন লুকান" else "পিন দেখুন"
+                                    )
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1849,6 +1940,7 @@ fun PaymentScreen(
                                 )
                                 isGiftPurchasing = false
                                 if (res.isSuccess) {
+                                    userRepository.refreshUserProfile()
                                     val bonusEarned = res.getOrDefault(20.0)
                                     val giftedName = recipientValidation?.name ?: recipientEmail
                                     val giftedTitle = selectedPackage.title
@@ -1924,7 +2016,15 @@ fun PaymentScreen(
                             label = { Text("নতুন ৪-ডিজিটের পিন") },
                             placeholder = { Text("••••") },
                             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (isPinVisibleReset) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { isPinVisibleReset = !isPinVisibleReset }) {
+                                    Icon(
+                                        imageVector = if (isPinVisibleReset) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (isPinVisibleReset) "পিন লুকান" else "পিন দেখুন"
+                                    )
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()

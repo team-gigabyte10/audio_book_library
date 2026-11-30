@@ -74,10 +74,12 @@ fun FacebookBannerAd(
     var isAdLoaded by remember { mutableStateOf(false) }
     var isAdFailed by remember { mutableStateOf(false) }
     var currentAdView by remember { mutableStateOf<AdView?>(null) }
+    var currentFbAdView by remember { mutableStateOf<com.facebook.ads.AdView?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
             currentAdView?.destroy()
+            currentFbAdView?.destroy()
         }
     }
 
@@ -116,9 +118,38 @@ fun FacebookBannerAd(
                                     }
 
                                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                                        Log.w(TAG, "Banner failed to load: ${loadAdError.message} (code: ${loadAdError.code})")
-                                        isAdFailed = true
-                                        isAdLoaded = false
+                                        Log.w(TAG, "AdMob Banner failed: ${loadAdError.message} (code: ${loadAdError.code}). Trying direct Meta Audience Network fallback...")
+                                        try {
+                                            frameLayout.removeAllViews()
+                                            val fbAdView = com.facebook.ads.AdView(
+                                                context,
+                                                AdConfig.FB_BANNER_PLACEMENT_ID,
+                                                com.facebook.ads.AdSize.RECTANGLE_HEIGHT_250
+                                            )
+                                            currentFbAdView = fbAdView
+                                            val fbListener = object : com.facebook.ads.AdListener {
+                                                override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
+                                                    Log.w(TAG, "Meta Direct Banner also failed: ${error?.errorMessage} (code: ${error?.errorCode})")
+                                                    isAdFailed = true
+                                                    isAdLoaded = false
+                                                }
+
+                                                override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
+                                                    Log.d(TAG, "Meta Direct Banner loaded successfully via Fallback!")
+                                                    isAdLoaded = true
+                                                    isAdFailed = false
+                                                }
+
+                                                override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
+                                                override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
+                                            }
+                                            frameLayout.addView(fbAdView)
+                                            fbAdView.loadAd(fbAdView.buildLoadAdConfig().withAdListener(fbListener).build())
+                                        } catch (e: Exception) {
+                                            Log.e(TAG, "Exception in Meta fallback banner", e)
+                                            isAdFailed = true
+                                            isAdLoaded = false
+                                        }
                                     }
 
                                     override fun onAdClicked() {
