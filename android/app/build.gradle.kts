@@ -16,7 +16,7 @@ android {
   defaultConfig {
     applicationId = "com.gigabyte.bookstore"
     minSdk = 24
-    targetSdk = 36
+    targetSdk = 35
     versionCode = 7
     versionName = "1.6"
 
