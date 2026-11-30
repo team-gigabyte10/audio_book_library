@@ -6,6 +6,7 @@ import android.provider.Settings
 import com.gigabyte.bookstore.data.models.AppPricingConfig
 import com.gigabyte.bookstore.data.models.BookUnlockPolicy
 import com.gigabyte.bookstore.data.models.CourseUnlockPolicy
+import com.gigabyte.bookstore.data.models.LiveTranslatePolicy
 import com.google.firebase.firestore.ListenerRegistration
 import com.gigabyte.bookstore.data.models.PaymentRequest
 import com.gigabyte.bookstore.data.models.RecipientValidationResult
@@ -1394,6 +1395,7 @@ class UserRepository(
     private var policyListenerRegistration: ListenerRegistration? = null
     private var bookPolicyListenerRegistration: ListenerRegistration? = null
     private var pricingListenerRegistration: ListenerRegistration? = null
+    private var liveTranslatePolicyListenerRegistration: ListenerRegistration? = null
 
     /**
      * Real-time listener for Backend-controlled Pricing & Referral Bonus Config from Firestore (settings/pricing).
@@ -1734,6 +1736,111 @@ class UserRepository(
                 updatedBy = adminEmail
             )
             appPreferences.saveBookUnlockPolicy(policy)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Starts listening to real-time changes of the Live Translate Policy from Firebase Firestore (settings/live_translate_config).
+     * Automatically keeps AppPreferences in sync.
+     */
+    fun listenLiveTranslatePolicy() {
+        if (liveTranslatePolicyListenerRegistration != null) return
+        try {
+            val docRef = firestore.collection("settings").document("live_translate_config")
+            liveTranslatePolicyListenerRegistration = docRef.addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.w("UserRepository", "Error listening to live_translate_config", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot != null && snapshot.exists()) {
+                    val mode = snapshot.getString("accessMode") ?: LiveTranslatePolicy.MODE_TRIAL_AND_PAID
+                    val days = snapshot.getLong("trialDays")?.toInt() ?: 3
+                    val allowAds = snapshot.getBoolean("allowAdsDuringTrial") ?: true
+                    val freq = snapshot.getLong("interstitialFrequency")?.toInt() ?: 3
+                    val policy = LiveTranslatePolicy(
+                        accessMode = mode,
+                        trialDays = days,
+                        allowAdsDuringTrial = allowAds,
+                        interstitialFrequency = freq,
+                        updatedAt = snapshot.getString("updatedAt") ?: "",
+                        updatedBy = snapshot.getString("updatedBy") ?: ""
+                    )
+                    appPreferences.saveLiveTranslatePolicy(policy)
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("UserRepository", "Failed to attach live_translate_config listener", e)
+        }
+    }
+
+    fun stopListeningLiveTranslatePolicy() {
+        liveTranslatePolicyListenerRegistration?.remove()
+        liveTranslatePolicyListenerRegistration = null
+    }
+
+    /**
+     * Fetches current Live Translate Policy from Firebase Firestore (settings/live_translate_config).
+     */
+    suspend fun fetchLiveTranslatePolicy(): LiveTranslatePolicy = withContext(Dispatchers.IO) {
+        try {
+            val doc = firestore.collection("settings").document("live_translate_config").get().await()
+            if (doc.exists()) {
+                val mode = doc.getString("accessMode") ?: LiveTranslatePolicy.MODE_TRIAL_AND_PAID
+                val days = doc.getLong("trialDays")?.toInt() ?: 3
+                val allowAds = doc.getBoolean("allowAdsDuringTrial") ?: true
+                val freq = doc.getLong("interstitialFrequency")?.toInt() ?: 3
+                val policy = LiveTranslatePolicy(
+                    accessMode = mode,
+                    trialDays = days,
+                    allowAdsDuringTrial = allowAds,
+                    interstitialFrequency = freq,
+                    updatedAt = doc.getString("updatedAt") ?: "",
+                    updatedBy = doc.getString("updatedBy") ?: ""
+                )
+                appPreferences.saveLiveTranslatePolicy(policy)
+                return@withContext policy
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("UserRepository", "fetchLiveTranslatePolicy error", e)
+        }
+        return@withContext appPreferences.getLiveTranslatePolicy()
+    }
+
+    /**
+     * Updates the Live Translate Policy in Firebase Firestore (settings/live_translate_config).
+     * Admin only.
+     */
+    suspend fun updateLiveTranslatePolicy(
+        accessMode: String,
+        trialDays: Int,
+        allowAdsDuringTrial: Boolean,
+        interstitialFrequency: Int = 3,
+        adminEmail: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val currentDate = User.getCurrentFormattedDate()
+            val data = mapOf(
+                "accessMode" to accessMode,
+                "trialDays" to trialDays,
+                "allowAdsDuringTrial" to allowAdsDuringTrial,
+                "interstitialFrequency" to interstitialFrequency,
+                "updatedAt" to currentDate,
+                "updatedBy" to adminEmail.trim().lowercase()
+            )
+            firestore.collection("settings").document("live_translate_config").set(data).await()
+
+            val policy = LiveTranslatePolicy(
+                accessMode = accessMode,
+                trialDays = trialDays,
+                allowAdsDuringTrial = allowAdsDuringTrial,
+                interstitialFrequency = interstitialFrequency,
+                updatedAt = currentDate,
+                updatedBy = adminEmail
+            )
+            appPreferences.saveLiveTranslatePolicy(policy)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

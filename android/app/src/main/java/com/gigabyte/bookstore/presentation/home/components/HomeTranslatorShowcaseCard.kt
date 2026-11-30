@@ -54,7 +54,8 @@ private val SUPPORTED_FLAG_PILLS = listOf(
 fun HomeTranslatorShowcaseCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isLiveSpokenUnlocked: Boolean = false
+    isLiveSpokenUnlocked: Boolean = false,
+    isTrialActive: Boolean = false
 ) {
     val accentTeal = Color(0xFF00897B)
     Card(
@@ -142,14 +143,22 @@ fun HomeTranslatorShowcaseCard(
                     }
 
                     Surface(
-                        color = if (isLiveSpokenUnlocked) Color(0xFF10B981) else Color(0xFFF59E0B),
+                        color = when {
+                            isLiveSpokenUnlocked -> Color(0xFF10B981)
+                            isTrialActive -> Color(0xFF059669)
+                            else -> Color(0xFFF59E0B)
+                        },
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (isLiveSpokenUnlocked) "✓ লাইভ স্পোকেন আনলকড" else "🔒 যেকোনো কোর্স কিনলেই আনলক",
+                            text = when {
+                                isLiveSpokenUnlocked -> "✓ লাইভ স্পোকেন আনলকড"
+                                isTrialActive -> "🎁 ৩ দিনের ফ্রি ট্রায়াল"
+                                else -> "🔒 যেকোনো কোর্স কিনলেই আনলক"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = if (isLiveSpokenUnlocked) Color.White else Color.Black,
+                                color = if (!isLiveSpokenUnlocked && !isTrialActive) Color.Black else Color.White,
                                 fontSize = 11.sp
                             ),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)

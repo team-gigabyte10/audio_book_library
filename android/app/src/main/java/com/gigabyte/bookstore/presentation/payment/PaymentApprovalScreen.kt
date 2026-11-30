@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.models.CourseUnlockPolicy
+import com.gigabyte.bookstore.data.models.LiveTranslatePolicy
 import com.gigabyte.bookstore.data.models.PaymentRequest
 import com.gigabyte.bookstore.data.repository.UserRepository
 import com.gigabyte.bookstore.data.util.SmsVerificationHelper
@@ -84,6 +85,10 @@ fun PaymentApprovalScreen(
     val allowRewardAdUnlock by app.appPreferences.allowRewardAdUnlock.collectAsStateWithLifecycle()
     val adminEmail by app.appPreferences.userEmail.collectAsStateWithLifecycle()
     var isUpdatingPolicy by remember { mutableStateOf(false) }
+    val liveTranslateAccessMode by app.appPreferences.liveTranslateAccessMode.collectAsStateWithLifecycle()
+    val liveTranslateTrialDays by app.appPreferences.liveTranslateTrialDays.collectAsStateWithLifecycle()
+    val liveTranslateAllowAds by app.appPreferences.liveTranslateAllowAds.collectAsStateWithLifecycle()
+    var isUpdatingLiveTranslatePolicy by remember { mutableStateOf(false) }
 
     if (!isAdmin) {
         Scaffold(
@@ -344,6 +349,33 @@ fun PaymentApprovalScreen(
                             )
                         }.onFailure { ex ->
                             snackbarHostState.showSnackbar("পলিসি আপডেটে ত্রুটি: ${ex.localizedMessage}")
+                        }
+                    }
+                }
+            )
+
+            // Admin Live Translate Policy Banner (Controlled via Admin Panel)
+            AdminLiveTranslatePolicyCard(
+                accessMode = liveTranslateAccessMode,
+                trialDays = liveTranslateTrialDays,
+                allowAds = liveTranslateAllowAds,
+                isUpdating = isUpdatingLiveTranslatePolicy,
+                onSavePolicy = { newMode, newDays, newAllowAds ->
+                    scope.launch {
+                        isUpdatingLiveTranslatePolicy = true
+                        val res = userRepository.updateLiveTranslatePolicy(
+                            accessMode = newMode,
+                            trialDays = newDays,
+                            allowAdsDuringTrial = newAllowAds,
+                            adminEmail = adminEmail
+                        )
+                        isUpdatingLiveTranslatePolicy = false
+                        res.onSuccess {
+                            snackbarHostState.showSnackbar(
+                                "লাইভ ট্রান্সলেট পলিসি ফায়ারবেসে সফলভাবে আপডেট হয়েছে!"
+                            )
+                        }.onFailure { ex ->
+                            snackbarHostState.showSnackbar("লাইভ ট্রান্সলেট পলিসি আপডেটে ত্রুটি: ${ex.localizedMessage}")
                         }
                     }
                 }
@@ -1487,6 +1519,207 @@ private fun AdminCoursePolicyCard(
                         softWrap = false
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminLiveTranslatePolicyCard(
+    accessMode: String,
+    trialDays: Int,
+    allowAds: Boolean,
+    isUpdating: Boolean,
+    onSavePolicy: (String, Int, Boolean) -> Unit
+) {
+    var selectedMode by remember(accessMode) { mutableStateOf(accessMode) }
+    var selectedDays by remember(trialDays) { mutableStateOf(trialDays) }
+    var selectedAllowAds by remember(allowAds) { mutableStateOf(allowAds) }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = when (selectedMode) {
+                LiveTranslatePolicy.MODE_PAID_ONLY -> Color(0xFFFEF2F2)
+                LiveTranslatePolicy.MODE_FREE_FOR_ALL -> Color(0xFFEFF6FF)
+                else -> Color(0xFFF0FDF4)
+            }
+        ),
+        border = BorderStroke(
+            1.5.dp,
+            when (selectedMode) {
+                LiveTranslatePolicy.MODE_PAID_ONLY -> Color(0xFFEF4444)
+                LiveTranslatePolicy.MODE_FREE_FOR_ALL -> Color(0xFF3B82F6)
+                else -> Color(0xFF10B981)
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Translate,
+                        contentDescription = null,
+                        tint = when (selectedMode) {
+                            LiveTranslatePolicy.MODE_PAID_ONLY -> Color(0xFFDC2626)
+                            LiveTranslatePolicy.MODE_FREE_FOR_ALL -> Color(0xFF2563EB)
+                            else -> Color(0xFF059669)
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "লাইভ ট্রান্সলেট এডমিন পলিসি (Firebase Remote)",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when (selectedMode) {
+                            LiveTranslatePolicy.MODE_PAID_ONLY -> Color(0xFF991B1B)
+                            LiveTranslatePolicy.MODE_FREE_FOR_ALL -> Color(0xFF1E40AF)
+                            else -> Color(0xFF065F46)
+                        }
+                    )
+                }
+
+                if (isUpdating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF059669)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = when (selectedMode) {
+                    LiveTranslatePolicy.MODE_PAID_ONLY -> "🔒 বর্তমান মোড: শুধু পেইড ইউজার। কোনো ফ্রি ট্রায়াল নেই।"
+                    LiveTranslatePolicy.MODE_FREE_FOR_ALL -> "🌍 বর্তমান মোড: সবার জন্য উন্মুক্ত (অ্যাড সহ)।"
+                    else -> "🎁 বর্তমান মোড: $selectedDays দিনের ফ্রি ট্রায়াল + মেয়াদ শেষে কোর্স লক।"
+                },
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            // 1. Mode Selectors
+            Text(
+                text = "অ্যাক্সেস মোড নির্ধারণ করুন:",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Option A: Trial + Paid
+                FilterChip(
+                    selected = selectedMode == LiveTranslatePolicy.MODE_TRIAL_AND_PAID,
+                    onClick = { selectedMode = LiveTranslatePolicy.MODE_TRIAL_AND_PAID },
+                    label = { Text("ফ্রি ট্রায়াল + লক", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f)
+                )
+                // Option B: Paid Only
+                FilterChip(
+                    selected = selectedMode == LiveTranslatePolicy.MODE_PAID_ONLY,
+                    onClick = { selectedMode = LiveTranslatePolicy.MODE_PAID_ONLY },
+                    label = { Text("শুধু পেইড", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f)
+                )
+                // Option C: Free for all
+                FilterChip(
+                    selected = selectedMode == LiveTranslatePolicy.MODE_FREE_FOR_ALL,
+                    onClick = { selectedMode = LiveTranslatePolicy.MODE_FREE_FOR_ALL },
+                    label = { Text("সবার জন্য ফ্রি", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // 2. Trial Days Selector (if mode is trial_and_paid)
+            if (selectedMode == LiveTranslatePolicy.MODE_TRIAL_AND_PAID) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "ট্রায়ালের মেয়াদ:",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 3, 5, 7).forEach { days ->
+                            FilterChip(
+                                selected = selectedDays == days,
+                                onClick = { selectedDays = days },
+                                label = { Text("$days দিন", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 3. Ads Toggle Switch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ফ্রি ইউজারদের বিজ্ঞাপন দেখান",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "ব্যানার ও স্মার্ট ইন্টারস্টিশিয়াল অ্যাড",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = selectedAllowAds,
+                    onCheckedChange = { selectedAllowAds = it }
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 4. Save Button
+            val hasChanges = selectedMode != accessMode || selectedDays != trialDays || selectedAllowAds != allowAds
+            Button(
+                onClick = {
+                    onSavePolicy(selectedMode, selectedDays, selectedAllowAds)
+                },
+                enabled = !isUpdating && hasChanges,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isUpdating) "আপডেট হচ্ছে..." else "লাইভ পলিসি সেভ করুন",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

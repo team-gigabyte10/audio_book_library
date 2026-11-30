@@ -34,7 +34,14 @@ data class LiveTranslatorUiState(
     val result: TranslationResult? = null,
     val errorMessage: String? = null,
     val autoSpeak: Boolean = true,
-    val isLiveSpokenUnlocked: Boolean = false,
+    val isLiveSpokenUnlocked: Boolean = false, // Permanent lifetime course unlock
+    val isTrialActive: Boolean = true,
+    val isAccessible: Boolean = true,
+    val shouldShowAds: Boolean = true,
+    val trialRemainingDays: Long = 3,
+    val trialRemainingHours: Long = 0,
+    val translationCount: Int = 0,
+    val showUnlockDialog: Boolean = false,
     val history: List<TranslationResult> = emptyList()
 )
 
@@ -62,18 +69,61 @@ class LiveTranslatorViewModel(
     val uiState: StateFlow<LiveTranslatorUiState> = _uiState.asStateFlow()
 
     init {
+        // Ensure user's 3-day (or admin-set) trial starts on first screen open
+        app.appPreferences.ensureLiveTranslateTrialStarted()
+        val (remDays, remHours) = app.appPreferences.getLiveTranslateTrialRemainingTime()
+
+        _uiState.update {
+            it.copy(
+                isLiveSpokenUnlocked = app.appPreferences.isLiveSpokenUnlocked(),
+                isTrialActive = app.appPreferences.isLiveTranslateTrialActive(),
+                isAccessible = app.appPreferences.isLiveSpokenAccessible(),
+                shouldShowAds = app.appPreferences.shouldShowLiveTranslateAds(),
+                trialRemainingDays = remDays,
+                trialRemainingHours = remHours
+            )
+        }
+
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 app.appPreferences.unlockedBundles,
                 app.appPreferences.userStatus,
-                app.appPreferences.isAdmin
-            ) { _, _, _ ->
-                app.appPreferences.isLiveSpokenUnlocked()
-            }.collect { unlocked ->
-                _uiState.update { it.copy(isLiveSpokenUnlocked = unlocked) }
+                app.appPreferences.isAdmin,
+                app.appPreferences.liveTranslateAccessMode,
+                app.appPreferences.liveTranslateTrialDays
+            ) { _, _, _, _, _ ->
+                val (d, h) = app.appPreferences.getLiveTranslateTrialRemainingTime()
+                TrialStateData(
+                    isUnlocked = app.appPreferences.isLiveSpokenUnlocked(),
+                    isTrialActive = app.appPreferences.isLiveTranslateTrialActive(),
+                    isAccessible = app.appPreferences.isLiveSpokenAccessible(),
+                    shouldShowAds = app.appPreferences.shouldShowLiveTranslateAds(),
+                    remDays = d,
+                    remHours = h
+                )
+            }.collect { data ->
+                _uiState.update {
+                    it.copy(
+                        isLiveSpokenUnlocked = data.isUnlocked,
+                        isTrialActive = data.isTrialActive,
+                        isAccessible = data.isAccessible,
+                        shouldShowAds = data.shouldShowAds,
+                        trialRemainingDays = data.remDays,
+                        trialRemainingHours = data.remHours
+                    )
+                }
             }
         }
     }
+
+    private data class TrialStateData(
+        val isUnlocked: Boolean,
+        val isTrialActive: Boolean,
+        val isAccessible: Boolean,
+        val shouldShowAds: Boolean,
+        val remDays: Long,
+        val remHours: Long
+    )
 
     private var translateJob: Job? = null
     private var speakJob: Job? = null
@@ -117,6 +167,16 @@ class LiveTranslatorViewModel(
     }
 
     fun startVoiceCapture() {
+        if (!app.appPreferences.isLiveSpokenAccessible()) {
+            _uiState.update {
+                it.copy(
+                    showUnlockDialog = true,
+                    errorMessage = "আপনার ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে। লাইফটাইম আনলক করতে যেকোনো একটি কোর্স সংগ্রহ করুন।"
+                )
+            }
+            return
+        }
+
         engine.stop()
         if (app.player.playbackState.value.isPlaying) app.player.pause()
 
@@ -139,7 +199,21 @@ class LiveTranslatorViewModel(
 
     fun clearSpeechError() = speechRecognizer.resetError()
 
+    fun dismissUnlockDialog() {
+        _uiState.update { it.copy(showUnlockDialog = false) }
+    }
+
     fun translateNow() {
+        if (!app.appPreferences.isLiveSpokenAccessible()) {
+            _uiState.update {
+                it.copy(
+                    showUnlockDialog = true,
+                    errorMessage = "আপনার ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে। লাইফটাইম আনলক করতে যেকোনো একটি কোর্স সংগ্রহ করুন।"
+                )
+            }
+            return
+        }
+
         val snap = _uiState.value
         val query = snap.inputText.trim()
         if (query.isEmpty()) {
@@ -161,12 +235,18 @@ class LiveTranslatorViewModel(
                 }).take(MAX_HISTORY_ITEMS)
                 preferences.setLearnTranslatorHistoryJson(encodeHistory(updatedHistory))
 
+                val nextCount = snap.translationCount + 1
+                if (snap.shouldShowAds) {
+                    com.gigabyte.bookstore.data.ads.SmartInterstitialAdManager.getInstance(app.applicationContext).recordAction()
+                }
+
                 _uiState.update {
                     it.copy(
                         isTranslating = false,
                         result = res,
                         errorMessage = null,
-                        history = updatedHistory
+                        history = updatedHistory,
+                        translationCount = nextCount
                     )
                 }
                 if (_uiState.value.autoSpeak) {

@@ -3,6 +3,7 @@ package com.gigabyte.bookstore.data.preferences
 import com.gigabyte.bookstore.data.models.AppPricingConfig
 import com.gigabyte.bookstore.data.models.BookUnlockPolicy
 import com.gigabyte.bookstore.data.models.CourseUnlockPolicy
+import com.gigabyte.bookstore.data.models.LiveTranslatePolicy
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -225,6 +226,11 @@ class AppPreferences(context: Context) {
         private const val KEY_ALLOW_BOOK_REWARD_AD_UNLOCK = "allow_book_reward_ad_unlock"
         private const val KEY_BOOK_REWARD_UNLOCK_HOURS = "book_reward_unlock_hours"
         private const val KEY_FREE_BOOKS_PER_CATEGORY_COUNT = "free_books_per_category_count"
+        private const val KEY_LIVE_TRANSLATE_ACCESS_MODE = "live_translate_access_mode"
+        private const val KEY_LIVE_TRANSLATE_TRIAL_DAYS = "live_translate_trial_days"
+        private const val KEY_LIVE_TRANSLATE_ALLOW_ADS = "live_translate_allow_ads"
+        private const val KEY_LIVE_TRANSLATE_INTERSTITIAL_FREQ = "live_translate_interstitial_freq"
+        private const val KEY_LIVE_TRANSLATE_TRIAL_START_TIME = "live_translate_trial_start_time"
         private const val KEY_PRICE_MEGA_BUNDLE = "price_mega_bundle"
         private const val KEY_PRICE_SINGLE_COURSE = "price_single_course"
         private const val KEY_BONUS_BUNDLE_REFERRAL = "bonus_bundle_referral"
@@ -451,6 +457,121 @@ class AppPreferences(context: Context) {
         _bookRewardUnlockHours.value = policy.rewardUnlockHours
         _freeBooksPerCategoryCount.value = policy.freeBooksPerCategoryCount
         _unlockedModuleUpdates.value = System.currentTimeMillis()
+    }
+
+    // -------------------------------------------------------------
+    // Live Translate Policy & Trial (Controlled via Firebase Firestore & Admin Panel)
+    // -------------------------------------------------------------
+    private val _liveTranslateAccessMode = MutableStateFlow(
+        prefs.getString(KEY_LIVE_TRANSLATE_ACCESS_MODE, LiveTranslatePolicy.MODE_TRIAL_AND_PAID) ?: LiveTranslatePolicy.MODE_TRIAL_AND_PAID
+    )
+    val liveTranslateAccessMode: StateFlow<String> = _liveTranslateAccessMode.asStateFlow()
+
+    private val _liveTranslateTrialDays = MutableStateFlow(
+        prefs.getInt(KEY_LIVE_TRANSLATE_TRIAL_DAYS, 3)
+    )
+    val liveTranslateTrialDays: StateFlow<Int> = _liveTranslateTrialDays.asStateFlow()
+
+    private val _liveTranslateAllowAds = MutableStateFlow(
+        prefs.getBoolean(KEY_LIVE_TRANSLATE_ALLOW_ADS, true)
+    )
+    val liveTranslateAllowAds: StateFlow<Boolean> = _liveTranslateAllowAds.asStateFlow()
+
+    private val _liveTranslateInterstitialFreq = MutableStateFlow(
+        prefs.getInt(KEY_LIVE_TRANSLATE_INTERSTITIAL_FREQ, 3)
+    )
+    val liveTranslateInterstitialFreq: StateFlow<Int> = _liveTranslateInterstitialFreq.asStateFlow()
+
+    private val _liveTranslateTrialStartTime = MutableStateFlow(
+        prefs.getLong(KEY_LIVE_TRANSLATE_TRIAL_START_TIME, 0L)
+    )
+    val liveTranslateTrialStartTime: StateFlow<Long> = _liveTranslateTrialStartTime.asStateFlow()
+
+    fun getLiveTranslatePolicy(): LiveTranslatePolicy {
+        return LiveTranslatePolicy(
+            accessMode = _liveTranslateAccessMode.value,
+            trialDays = _liveTranslateTrialDays.value,
+            allowAdsDuringTrial = _liveTranslateAllowAds.value,
+            interstitialFrequency = _liveTranslateInterstitialFreq.value
+        )
+    }
+
+    fun saveLiveTranslatePolicy(policy: LiveTranslatePolicy) {
+        prefs.edit()
+            .putString(KEY_LIVE_TRANSLATE_ACCESS_MODE, policy.accessMode)
+            .putInt(KEY_LIVE_TRANSLATE_TRIAL_DAYS, policy.trialDays)
+            .putBoolean(KEY_LIVE_TRANSLATE_ALLOW_ADS, policy.allowAdsDuringTrial)
+            .putInt(KEY_LIVE_TRANSLATE_INTERSTITIAL_FREQ, policy.interstitialFrequency)
+            .apply()
+        _liveTranslateAccessMode.value = policy.accessMode
+        _liveTranslateTrialDays.value = policy.trialDays
+        _liveTranslateAllowAds.value = policy.allowAdsDuringTrial
+        _liveTranslateInterstitialFreq.value = policy.interstitialFrequency
+    }
+
+    /**
+     * Initializes the user's trial start time if not already set.
+     */
+    fun ensureLiveTranslateTrialStarted(): Long {
+        val current = _liveTranslateTrialStartTime.value
+        if (current > 0L) return current
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(KEY_LIVE_TRANSLATE_TRIAL_START_TIME, now).apply()
+        _liveTranslateTrialStartTime.value = now
+        return now
+    }
+
+    /**
+     * Checks if the 3-day (or admin-configured) trial is currently active.
+     */
+    fun isLiveTranslateTrialActive(): Boolean {
+        if (hasAnyCoursePurchased()) return true
+        if (_liveTranslateAccessMode.value.equals(LiveTranslatePolicy.MODE_FREE_FOR_ALL, ignoreCase = true)) return true
+        if (_liveTranslateAccessMode.value.equals(LiveTranslatePolicy.MODE_PAID_ONLY, ignoreCase = true)) return false
+
+        // In trial_and_paid mode:
+        val trialDays = _liveTranslateTrialDays.value.coerceAtLeast(1)
+        val durationMs = trialDays * 24L * 60L * 60L * 1000L
+        val startTime = _liveTranslateTrialStartTime.value
+        if (startTime <= 0L) return true // Eligible to start trial
+        val elapsed = System.currentTimeMillis() - startTime
+        return elapsed < durationMs
+    }
+
+    /**
+     * Returns remaining trial time in days and hours (days, hours).
+     */
+    fun getLiveTranslateTrialRemainingTime(): Pair<Long, Long> {
+        if (hasAnyCoursePurchased()) return Pair(999L, 0L)
+        val trialDays = _liveTranslateTrialDays.value.coerceAtLeast(1)
+        val durationMs = trialDays * 24L * 60L * 60L * 1000L
+        val startTime = _liveTranslateTrialStartTime.value
+        if (startTime <= 0L) return Pair(trialDays.toLong(), 0L)
+        val remainingMs = durationMs - (System.currentTimeMillis() - startTime)
+        if (remainingMs <= 0L) return Pair(0L, 0L)
+        val remDays = remainingMs / (24L * 60L * 60L * 1000L)
+        val remHours = (remainingMs % (24L * 60L * 60L * 1000L)) / (60L * 60L * 1000L)
+        return Pair(remDays, remHours)
+    }
+
+    /**
+     * Whether user has access to Live Translate (either paid owner, trial active, or free for all).
+     */
+    fun isLiveSpokenAccessible(): Boolean {
+        if (hasAnyCoursePurchased()) return true
+        val mode = _liveTranslateAccessMode.value
+        if (mode.equals(LiveTranslatePolicy.MODE_FREE_FOR_ALL, ignoreCase = true)) return true
+        if (mode.equals(LiveTranslatePolicy.MODE_PAID_ONLY, ignoreCase = true)) return false
+        return isLiveTranslateTrialActive()
+    }
+
+    /**
+     * Whether ads should be displayed to this user in Live Translate.
+     * Paid course owners NEVER see ads. Free trial / unpaid users see ads if admin allowed.
+     */
+    fun shouldShowLiveTranslateAds(): Boolean {
+        if (hasAnyCoursePurchased()) return false
+        return _liveTranslateAllowAds.value
     }
 
     // -------------------------------------------------------------

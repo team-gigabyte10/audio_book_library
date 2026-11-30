@@ -423,12 +423,12 @@ fun LearnHomeScreen(
                 ) {
                     item {
                         val translatorLang = remember(language) { TranslatorLanguage.fromKey(language) }
-                        val isLiveSpokenUnlocked = remember {
-                            (context.applicationContext as? BanglaAudiobookApp)?.appPreferences?.isLiveSpokenUnlocked() ?: false
+                        val isLiveSpokenAccessible = remember {
+                            (context.applicationContext as? BanglaAudiobookApp)?.appPreferences?.isLiveSpokenAccessible() ?: false
                         }
                         CourseLiveTranslatorCard(
                             translatorLanguage = translatorLang,
-                            isUnlocked = isLiveSpokenUnlocked,
+                            isUnlocked = isLiveSpokenAccessible,
                             onClick = { onOpenTranslator(translatorLang.key) }
                         )
                     }

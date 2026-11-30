@@ -410,9 +410,13 @@ fun HomeScreen(
                             val isLiveSpokenUnlocked = remember(unlockedBundles, userStatus, isAdmin) {
                                 viewModel.isLiveSpokenUnlocked()
                             }
+                            val isTrialActive = remember(unlockedBundles, userStatus, isAdmin) {
+                                viewModel.isLiveTranslateTrialActive()
+                            }
                             HomeTranslatorShowcaseCard(
                                 onClick = onNavigateToTranslator,
                                 isLiveSpokenUnlocked = isLiveSpokenUnlocked,
+                                isTrialActive = isTrialActive,
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }

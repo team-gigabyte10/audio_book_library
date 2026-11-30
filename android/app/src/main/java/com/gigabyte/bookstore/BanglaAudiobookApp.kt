@@ -118,6 +118,13 @@ class BanglaAudiobookApp : Application() {
             android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to book policy", e)
         }
 
+        // Listen to dynamic Live Translate Policy from Firebase Firestore
+        try {
+            userRepository.listenLiveTranslatePolicy()
+        } catch (e: Exception) {
+            android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to live translate policy", e)
+        }
+
         // Listen to dynamic pricing & referral bonuses from Firebase Firestore
         try {
             userRepository.listenAppPricingConfig()

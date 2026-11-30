@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,7 +97,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gigabyte.bookstore.data.ads.AdConfig
 import com.gigabyte.bookstore.data.ads.FacebookRewardAdManager
+import com.gigabyte.bookstore.data.ads.SmartInterstitialAdManager
+import com.gigabyte.bookstore.presentation.components.FacebookBannerAd
 import com.gigabyte.bookstore.learning.domain.translator.BanglaPronunciationEngine
 import com.gigabyte.bookstore.learning.domain.translator.SpeechCaptureState
 import com.gigabyte.bookstore.learning.domain.translator.TranslationResult
@@ -129,9 +134,21 @@ fun LiveTranslatorScreen(
     val activity = context as? Activity
     var hasHandledExitAd by remember { mutableStateOf(false) }
 
-    // Preload Meta Rewarded Video Ad when entering screen
+    // Preload Ads when entering screen
     LaunchedEffect(Unit) {
         FacebookRewardAdManager.getInstance(context).preloadAd()
+        SmartInterstitialAdManager.getInstance(context).preloadAd()
+    }
+
+    // Trigger Smart Interstitial Ad after every 3 translations for trial/unpaid users
+    LaunchedEffect(uiState.translationCount) {
+        if (uiState.translationCount > 0 && uiState.translationCount % 3 == 0 && uiState.shouldShowAds && activity != null) {
+            SmartInterstitialAdManager.getInstance(context).showInterstitialIfReady(
+                activity = activity,
+                forceIgnoreCounter = true,
+                onAdClosed = {}
+            )
+        }
     }
 
     val handleBackWithVideoAd: () -> Unit = {
@@ -168,6 +185,52 @@ fun LiveTranslatorScreen(
         if (granted) viewModel.startVoiceCapture() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    if (uiState.showUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUnlockDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = Color(0xFFDC2626),
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    textAlign = TextAlign.Center
+                )
+            },
+            text = {
+                Text(
+                    text = "আপনার ৩ দিনের ফ্রি ট্রায়ালের মেয়াদ সম্পন্ন হয়েছে। সব ভাষার আনলিমিটেড লাইভ স্পোকেন, এআই অনুবাদ ও সঠিক উচ্চারণ আজীবনের জন্য অ্যাড-ফ্রি ব্যবহার করতে যেকোনো একটি কোর্স আনলক করুন।",
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Center
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissUnlockDialog()
+                        onExploreCourses()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+                ) {
+                    Text("কোর্সগুলো দেখুন", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUnlockDialog) {
+                    Text("বন্ধ করুন")
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             ThemedTopAppBar(
@@ -196,6 +259,22 @@ fun LiveTranslatorScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (uiState.shouldShowAds) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FacebookBannerAd(
+                        placementId = AdConfig.ADMOB_BANNER_AD_UNIT_ID,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
         }
     ) { padding ->
         AppBackground(Modifier.fillMaxSize().padding(padding)) {
@@ -204,75 +283,162 @@ fun LiveTranslatorScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 0. Access Control Lock Banner when user hasn't purchased any course
+                // 0. Dynamic Status & Access Control Banner
                 if (!uiState.isLiveSpokenUnlocked) {
                     item {
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.5.dp, Color(0xFFF59E0B)),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color(0xFFFEF08A).copy(alpha = 0.22f),
-                                                Color(0xFFF59E0B).copy(alpha = 0.06f)
+                        if (uiState.isTrialActive) {
+                            // Active Free Trial Countdown Card
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.5.dp, Color(0xFF10B981)),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color(0xFFD1FAE5).copy(alpha = 0.45f),
+                                                    Color(0xFF10B981).copy(alpha = 0.08f)
+                                                )
                                             )
                                         )
-                                    )
-                                    .padding(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(32.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Lock,
-                                                contentDescription = null,
-                                                tint = Color.Black,
-                                                modifier = Modifier.size(18.dp)
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFF10B981),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CardGiftcard,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Column {
+                                            Text(
+                                                text = "🎁 ৩ দিনের ফ্রি ট্রায়াল সক্রিয় আছে!",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF047857)
+                                                )
+                                            )
+                                            val timeText = if (uiState.trialRemainingDays > 0) {
+                                                "বাকি আছে: ${uiState.trialRemainingDays} দিন ${uiState.trialRemainingHours} ঘণ্টা"
+                                            } else {
+                                                "বাকি আছে: ${uiState.trialRemainingHours} ঘণ্টা"
+                                            }
+                                            Text(
+                                                text = timeText,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF059669)
                                             )
                                         }
                                     }
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "যেকোনো কোর্স কিনলেই লাইভ স্পোকেন আনলক!",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFB45309)
-                                        )
+                                        text = "সব ভাষার লাইভ ভয়েস অনুবাদ ও সঠিক উচ্চারণ ফ্রিতে উপভোগ করুন। আজীবন অ্যাড-ফ্রি ব্যবহারের জন্য যেকোনো একটি কোর্স সংগ্রহ করুন।",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 16.sp,
+                                            textAlign = TextAlign.Center
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = onExploreCourses,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF059669))
+                                    ) {
+                                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = Color(0xFF059669), modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("কোর্সগুলো দেখুন (লাইফটাইম আনলক)", fontWeight = FontWeight.Bold, color = Color(0xFF059669), fontSize = 11.5.sp)
+                                    }
                                 }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "আমাদের যেকোনো একটি পেইড কোর্স কিনলেই সকল ভাষার আনলিমিটেড লাইভ স্পোকেন, এআই অনুবাদ ও সঠিক উচ্চারণ আজীবনের জন্য আনলক হয়ে যাবে।",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                        textAlign = TextAlign.Center
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Button(
-                                    onClick = onExploreCourses,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B))
+                            }
+                        } else {
+                            // Expired Trial / Locked Card
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.5.dp, Color(0xFFEF4444)),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color(0xFFFEE2E2).copy(alpha = 0.5f),
+                                                    Color(0xFFEF4444).copy(alpha = 0.08f)
+                                                )
+                                            )
+                                        )
+                                        .padding(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(Icons.Default.MenuBook, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("কোর্সগুলো দেখুন ও কিনুন", fontWeight = FontWeight.Bold, color = Color.Black, fontSize = 12.sp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFFEF4444),
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "🔒 ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFB91C1C)
+                                            )
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = "আপনার ৩ দিনের ফ্রি ট্রায়ালের মেয়াদ সম্পন্ন হয়েছে। সব ভাষার আনলিমিটেড লাইভ স্পোকেন ও উচ্চারণ আজীবনের জন্য পেতে যেকোনো একটি কোর্স কিনুন।",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            textAlign = TextAlign.Center
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    Button(
+                                        onClick = onExploreCourses,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                    ) {
+                                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("কোর্সগুলো দেখুন ও আজীবন আনলক করুন", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
