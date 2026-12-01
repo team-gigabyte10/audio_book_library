@@ -24,7 +24,9 @@ class FacebookRewardAdManager(private val context: Context) {
     private var admobRewardedAd: RewardedAd? = null
     private var isAdLoaded = false
     private var isAdLoading = false
+    private var isOnDemandLoading = false
     private var isShowingAd = false
+    private var lastShowRequestAtMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var activeOnRewardEarned: (() -> Unit)? = null
@@ -54,7 +56,8 @@ class FacebookRewardAdManager(private val context: Context) {
 
     private fun dispatchClosed() {
         isShowingAd = false
-        AdConfig.markFullScreenAdDismissed()
+        isOnDemandLoading = false
+        AdConfig.markFullScreenAdDismissed(context)
         val callback = activeOnClosed
         clearCallbacks()
         if (callback != null) {
@@ -64,7 +67,8 @@ class FacebookRewardAdManager(private val context: Context) {
 
     private fun dispatchError(errorMsg: String) {
         isShowingAd = false
-        AdConfig.markFullScreenAdDismissed()
+        isOnDemandLoading = false
+        AdConfig.markFullScreenAdDismissed(context)
         val callback = activeOnError
         clearCallbacks()
         if (callback != null) {
@@ -128,6 +132,15 @@ class FacebookRewardAdManager(private val context: Context) {
         onClosed: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ) {
+        val now = System.currentTimeMillis()
+        if (now - lastShowRequestAtMs < 2000L) {
+            Log.d(TAG, "Rewarded ad request ignored: rapid double-tap debounce.")
+            return
+        }
+        if (isOnDemandLoading) {
+            Log.d(TAG, "Rewarded ad request ignored: on-demand ad is already loading.")
+            return
+        }
         if (isShowingAd) {
             if (!AdConfig.isFullScreenAdCurrentlyActive()) {
                 isShowingAd = false
@@ -146,12 +159,16 @@ class FacebookRewardAdManager(private val context: Context) {
             return
         }
 
+        lastShowRequestAtMs = now
         this.activeOnRewardEarned = onRewardEarned
         this.activeOnClosed = onClosed
         this.activeOnError = onError
 
         val ad = admobRewardedAd
         if (ad != null && isAdLoaded) {
+            // Consume cached ad reference immediately so it can never be shown twice
+            admobRewardedAd = null
+            isAdLoaded = false
             isShowingAd = true
             AdConfig.markFullScreenAdShown()
             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
@@ -161,16 +178,12 @@ class FacebookRewardAdManager(private val context: Context) {
 
                 override fun onAdDismissedFullScreenContent() {
                     Log.d(TAG, "Ad dismissed by user.")
-                    isAdLoaded = false
-                    admobRewardedAd = null
                     dispatchClosed()
                     preloadAd(placementId)
                 }
 
                 override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                     Log.e(TAG, "Rewarded ad failed to show: ${adError.message}")
-                    isAdLoaded = false
-                    admobRewardedAd = null
                     dispatchError(adError.message)
                     preloadAd(placementId)
                 }
@@ -183,19 +196,18 @@ class FacebookRewardAdManager(private val context: Context) {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Exception while showing rewarded ad", e)
-                isAdLoaded = false
-                admobRewardedAd = null
                 dispatchError("বিজ্ঞাপন দেখানো সম্ভব হয়নি")
             }
         } else {
-            // Ad not ready: try to load and notify caller
+            // Ad not ready: single guarded on-demand load & show
             val effectivePlacementId = if (com.gigabyte.bookstore.BuildConfig.DEBUG && AdConfig.isTestMode) {
                 AdConfig.TEST_REWARDED_AD_UNIT_ID
             } else {
                 placementId
             }
-            Log.w(TAG, "Ad was not preloaded, attempting direct load & show via AdMob + Meta Bidding")
+            Log.w(TAG, "Ad was not preloaded, attempting single guarded load & show via AdMob + Meta Bidding")
             isAdLoading = true
+            isOnDemandLoading = true
             val adRequest = AdRequest.Builder().build()
             RewardedAd.load(
                 activity,
@@ -206,20 +218,23 @@ class FacebookRewardAdManager(private val context: Context) {
                         val adapter = freshAd.responseInfo.mediationAdapterClassName ?: "AdMob"
                         Log.d(TAG, "Fresh Rewarded video loaded via $adapter")
                         isAdLoading = false
-                        isAdLoaded = true
-                        admobRewardedAd = freshAd
+                        isOnDemandLoading = false
+
+                        // Re-verify no other full-screen ad started and host Activity is still alive
+                        if (isShowingAd || AdConfig.isFullScreenAdCurrentlyActive() || activity.isFinishing || activity.isDestroyed) {
+                            admobRewardedAd = freshAd
+                            isAdLoaded = true
+                            Log.d(TAG, "Caching freshly loaded Rewarded ad instead of double-showing.")
+                            return
+                        }
 
                         freshAd.fullScreenContentCallback = object : FullScreenContentCallback() {
                             override fun onAdDismissedFullScreenContent() {
-                                isAdLoaded = false
-                                admobRewardedAd = null
                                 dispatchClosed()
                                 preloadAd(placementId)
                             }
 
                             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                                isAdLoaded = false
-                                admobRewardedAd = null
                                 dispatchError(adError.message)
                                 preloadAd(placementId)
                             }
@@ -232,14 +247,13 @@ class FacebookRewardAdManager(private val context: Context) {
                                 dispatchRewardEarned()
                             }
                         } catch (e: Exception) {
-                            isShowingAd = false
-                            AdConfig.markFullScreenAdDismissed()
                             dispatchError("বিজ্ঞাপন দেখানো সম্ভব হয়নি")
                         }
                     }
 
                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
                         isAdLoading = false
+                        isOnDemandLoading = false
                         isAdLoaded = false
                         Log.w(TAG, "Fresh AdMob + Meta Bidding Rewarded load failed: ${loadAdError.message} (code: ${loadAdError.code})")
                         dispatchError("এই মুহূর্তে বিজ্ঞাপন প্রস্তুত নয়। কিছুক্ষণ পর আবার চেষ্টা করুন।")

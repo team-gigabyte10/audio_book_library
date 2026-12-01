@@ -284,16 +284,7 @@ private fun ResultPanel(
             Spacer(Modifier.height(8.dp))
         }
         OutlinedButton(
-            onClick = {
-                val activity = context as? Activity
-                if (!isQuran && activity != null) {
-                    SmartInterstitialAdManager.getInstance(context).showInterstitialIfReady(activity, forceIgnoreCounter = true) {
-                        onBack()
-                    }
-                } else {
-                    onBack()
-                }
-            },
+            onClick = onBack,
             modifier = Modifier.fillMaxWidth()
         ) { Text("লেসনে ফিরে যান") }
     }

@@ -31,7 +31,7 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
     private var lastShownTime: Long = 0L
 
     // 4 hours cooldown between App Open Ads on background return
-    private val COOLDOWN_MS = 4 * 60 * 60 * 1000L
+    private val COOLDOWN_MS = AdConfig.APP_OPEN_COOLDOWN_MS
 
     // Do NOT show jarring ads on cold start app launch
     private var coldStartAdAttempted = true
@@ -107,9 +107,17 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
             return
         }
 
-        // Safety 0: Never interrupt or fire right after a Rewarded / Interstitial full-screen ad
-        if (AdConfig.wasFullScreenAdRecentlyDismissed()) {
+        // Safety 0: Never interrupt or fire right after a Rewarded / Interstitial full-screen ad (5-min global gap)
+        if (AdConfig.wasFullScreenAdRecentlyDismissed(AdConfig.GLOBAL_POST_AD_GAP_MS, app)) {
             Log.d(TAG, "Skipping App Open Ad: Full-screen ad is active or was recently dismissed.")
+            onShowAdCompleteListener()
+            return
+        }
+
+        // Safety 0b: Never fire App Open Ad when returning from intentional external flows (Google Drive PDF, TTS settings, Share)
+        if (AdConfig.isAppOpenSuppressed()) {
+            Log.d(TAG, "Skipping App Open Ad: Suppressed for external app return (PDF/Share/Settings).")
+            AdConfig.clearAppOpenSuppression()
             onShowAdCompleteListener()
             return
         }
@@ -147,52 +155,76 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
             return
         }
 
-        // Safety 3: Ad availability
-        if (!isAdAvailable()) {
+        // Safety 4: Daily cap (max 2 App Open ads/day) & persisted 4-hour cooldown
+        val todayAppOpenCount = app.appPreferences.getTodayAppOpenCount()
+        if (todayAppOpenCount >= AdConfig.MAX_DAILY_APP_OPEN) {
+            Log.d(TAG, "App Open Ad skipped: Daily cap reached ($todayAppOpenCount/${AdConfig.MAX_DAILY_APP_OPEN}).")
+            onShowAdCompleteListener()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val persistedLast = app.appPreferences.getLastAppOpenAdAtMs()
+        val effectiveLastShown = maxOf(lastShownTime, persistedLast)
+        if (coldStartAdAttempted && effectiveLastShown > 0L && (now - effectiveLastShown < COOLDOWN_MS)) {
+            Log.d(TAG, "App Open Ad skipped: In persisted 4-hour cooldown period.")
+            onShowAdCompleteListener()
+            return
+        }
+
+        // Safety 5: Ad availability
+        val adToShow = appOpenAd
+        if (!isAdAvailable() || adToShow == null) {
             Log.d(TAG, "App Open Ad is not available yet. Preloading...")
             onShowAdCompleteListener()
             preloadAd(activity)
             return
         }
 
-        // Safety 4: Cooldown check (unless it's the very first cold start)
-        val now = System.currentTimeMillis()
-        if (coldStartAdAttempted && (now - lastShownTime < COOLDOWN_MS)) {
-            Log.d(TAG, "App Open Ad skipped: In cooldown period.")
-            onShowAdCompleteListener()
-            return
-        }
-
+        // Consume reference immediately so it can never double-fire
+        appOpenAd = null
         coldStartAdAttempted = true
         isShowingAd = true
         AdConfig.markFullScreenAdShown()
 
-        appOpenAd?.fullScreenContentCallback = object : FullScreenContentCallback() {
+        adToShow.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "App Open Ad dismissed.")
-                appOpenAd = null
                 isShowingAd = false
-                AdConfig.markFullScreenAdDismissed()
-                lastShownTime = System.currentTimeMillis()
+                val dismissNow = System.currentTimeMillis()
+                lastShownTime = dismissNow
+                app.appPreferences.setLastAppOpenAdAtMs(dismissNow)
+                AdConfig.markFullScreenAdDismissed(app)
                 onShowAdCompleteListener()
                 preloadAd(activity)
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 Log.w(TAG, "App Open Ad failed to show: ${adError.message}")
-                appOpenAd = null
                 isShowingAd = false
-                AdConfig.markFullScreenAdDismissed()
+                AdConfig.markFullScreenAdDismissed(app)
                 onShowAdCompleteListener()
                 preloadAd(activity)
             }
 
             override fun onAdShowedFullScreenContent() {
                 Log.d(TAG, "App Open Ad shown on screen.")
+                val showNow = System.currentTimeMillis()
+                lastShownTime = showNow
+                app.appPreferences.setLastAppOpenAdAtMs(showNow)
+                app.appPreferences.incrementTodayAppOpenCount()
             }
         }
 
-        appOpenAd?.show(activity)
+        try {
+            adToShow.show(activity)
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception showing App Open Ad", e)
+            isShowingAd = false
+            AdConfig.markFullScreenAdDismissed(app)
+            onShowAdCompleteListener()
+            preloadAd(activity)
+        }
     }
 
     // --- ActivityLifecycleCallbacks ---
@@ -209,8 +241,17 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
 
         if (returningFromBackground) {
             wasInBackground = false
+            if (AdConfig.isAppOpenSuppressed()) {
+                Log.d(TAG, "App Open Ad suppressed after returning from external intent.")
+                AdConfig.clearAppOpenSuppression()
+                return
+            }
             val now = System.currentTimeMillis()
-            if (!AdConfig.wasFullScreenAdRecentlyDismissed() && (now - lastShownTime > COOLDOWN_MS)) {
+            val persistedLast = app.appPreferences.getLastAppOpenAdAtMs()
+            val effectiveLastShown = maxOf(lastShownTime, persistedLast)
+            if (!AdConfig.wasFullScreenAdRecentlyDismissed(AdConfig.GLOBAL_POST_AD_GAP_MS, app) &&
+                (effectiveLastShown == 0L || now - effectiveLastShown >= COOLDOWN_MS)
+            ) {
                 showAdIfAvailable(activity)
             }
         }

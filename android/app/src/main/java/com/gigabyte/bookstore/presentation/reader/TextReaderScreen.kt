@@ -216,20 +216,13 @@ fun TextReaderScreen(
                     }
                 },
                 navigationIcon = {
-                    val activity = LocalContext.current.findActivity()
                     var isNavigatingBack by remember { mutableStateOf(false) }
                     IconButton(
                         onClick = {
                             if (isNavigatingBack) return@IconButton
                             isNavigatingBack = true
                             viewModel.closePlayer()
-                            if (isAdAllowed && activity != null) {
-                                SmartInterstitialAdManager.getInstance(activity).showInterstitialIfReady(activity) {
-                                    onBackClick()
-                                }
-                            } else {
-                                onBackClick()
-                            }
+                            onBackClick()
                         },
                         modifier = Modifier.testTag("reader_back_button")
                     ) {

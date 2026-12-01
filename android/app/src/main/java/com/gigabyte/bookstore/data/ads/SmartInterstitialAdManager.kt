@@ -33,8 +33,8 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
     private var lastShownTime: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Minimum cooldown between full-screen interstitials (5 minutes = 300,000 ms)
-    private val MIN_COOLDOWN_MS = 300_000L
+    // Minimum cooldown between full-screen interstitials (8 minutes = 480,000 ms)
+    private val MIN_COOLDOWN_MS = AdConfig.INTERSTITIAL_COOLDOWN_MS
 
     // Tracks natural user milestones (e.g. stories closed, quizzes taken)
     private var actionCounter = 0
@@ -151,19 +151,36 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             return
         }
 
-        // Safety 3: Cooldown check (default 5 minutes = 300,000 ms)
+        // Safety 3: Global post-ad gap (never fire Interstitial within 5 min of ANY Rewarded / App Open / Interstitial ad)
+        if (AdConfig.wasFullScreenAdRecentlyDismissed(AdConfig.GLOBAL_POST_AD_GAP_MS, activity)) {
+            Log.d(TAG, "Interstitial skipped: Another full-screen ad was shown within the last 5 minutes.")
+            onAdClosed()
+            return
+        }
+
+        // Safety 3b: Persisted daily cap (max 6 automatic interstitials/day)
+        val todayCount = appPrefs?.getTodayInterstitialCount() ?: 0
+        if (todayCount >= AdConfig.MAX_DAILY_INTERSTITIALS) {
+            Log.d(TAG, "Interstitial skipped: Daily cap reached ($todayCount/${AdConfig.MAX_DAILY_INTERSTITIALS}).")
+            onAdClosed()
+            return
+        }
+
+        // Safety 3c: Persisted Interstitial cooldown (default 8 minutes = 480,000 ms, survives restarts)
         val now = System.currentTimeMillis()
+        val persistedLast = appPrefs?.getLastInterstitialAdAtMs() ?: 0L
+        val effectiveLastShown = maxOf(lastShownTime, persistedLast)
         val effectiveCooldownMs = minCooldownMs.coerceAtLeast(MIN_COOLDOWN_MS)
-        if (now - lastShownTime < effectiveCooldownMs) {
-            Log.d(TAG, "Interstitial skipped: In cooldown period (${(effectiveCooldownMs - (now - lastShownTime)) / 1000}s remaining).")
+        if (effectiveLastShown > 0L && now - effectiveLastShown < effectiveCooldownMs) {
+            Log.d(TAG, "Interstitial skipped: In cooldown period (${(effectiveCooldownMs - (now - effectiveLastShown)) / 1000}s remaining).")
             onAdClosed()
             preloadAd()
             return
         }
 
-        // Safety 4: Action threshold check (at least 4 user actions before interstitial)
-        if (!forceIgnoreCounter && actionCounter < 4) {
-            Log.d(TAG, "Interstitial skipped: Action threshold not reached yet ($actionCounter/4).")
+        // Safety 4: Action threshold check (at least 5 natural user actions before interstitial)
+        if (!forceIgnoreCounter && actionCounter < AdConfig.INTERSTITIAL_ACTION_THRESHOLD) {
+            Log.d(TAG, "Interstitial skipped: Action threshold not reached yet ($actionCounter/${AdConfig.INTERSTITIAL_ACTION_THRESHOLD}).")
             onAdClosed()
             return
         }
@@ -190,16 +207,18 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             return
         }
 
-        // Show the ad
+        // Consume reference immediately so it can never be double-triggered
+        interstitialAd = null
         isShowingAd = true
         AdConfig.markFullScreenAdShown()
         currentAd.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "Smart Interstitial dismissed.")
-                interstitialAd = null
                 isShowingAd = false
-                AdConfig.markFullScreenAdDismissed()
-                lastShownTime = System.currentTimeMillis()
+                val dismissNow = System.currentTimeMillis()
+                lastShownTime = dismissNow
+                appPrefs?.setLastInterstitialAdAtMs(dismissNow)
+                AdConfig.markFullScreenAdDismissed(context)
                 actionCounter = 0
                 mainHandler.post { onAdClosed() }
                 preloadAd()
@@ -207,16 +226,18 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 Log.w(TAG, "Smart Interstitial failed to show: ${adError.message}")
-                interstitialAd = null
                 isShowingAd = false
-                AdConfig.markFullScreenAdDismissed()
+                AdConfig.markFullScreenAdDismissed(context)
                 mainHandler.post { onAdClosed() }
                 preloadAd()
             }
 
             override fun onAdShowedFullScreenContent() {
                 Log.d(TAG, "Smart Interstitial shown on screen.")
-                lastShownTime = System.currentTimeMillis()
+                val showNow = System.currentTimeMillis()
+                lastShownTime = showNow
+                appPrefs?.setLastInterstitialAdAtMs(showNow)
+                appPrefs?.incrementTodayInterstitialCount()
                 actionCounter = 0
                 mainHandler.post { onAdShown() }
             }
@@ -226,9 +247,8 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             currentAd.show(activity)
         } catch (e: Exception) {
             Log.e(TAG, "Exception showing AdMob interstitial", e)
-            interstitialAd = null
             isShowingAd = false
-            AdConfig.markFullScreenAdDismissed()
+            AdConfig.markFullScreenAdDismissed(context)
             mainHandler.post { onAdClosed() }
             preloadAd()
         }

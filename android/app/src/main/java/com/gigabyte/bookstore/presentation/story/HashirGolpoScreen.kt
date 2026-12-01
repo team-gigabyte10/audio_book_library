@@ -155,18 +155,11 @@ fun HashirGolpoScreen(
                     }
                 },
                 navigationIcon = {
-                    val activity = LocalContext.current as? Activity
                     var isNavigatingBack by remember { mutableStateOf(false) }
                     IconButton(onClick = {
                         if (isNavigatingBack) return@IconButton
                         isNavigatingBack = true
-                        if (activity != null) {
-                            SmartInterstitialAdManager.getInstance(activity).showInterstitialIfReady(activity) {
-                                onBackClick()
-                            }
-                        } else {
-                            onBackClick()
-                        }
+                        onBackClick()
                     }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,

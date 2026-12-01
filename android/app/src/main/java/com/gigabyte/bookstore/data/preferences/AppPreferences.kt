@@ -981,5 +981,60 @@ class AppPreferences(context: Context) {
             .remove("last_home_catalog_sync_time")
             .apply()
     }
+
+    // --- Persisted Full-Screen Ad Frequency Capping & Cooldowns ---
+
+    private fun todayDateKey(): String {
+        val cal = java.util.Calendar.getInstance()
+        return "${cal.get(java.util.Calendar.YEAR)}-${cal.get(java.util.Calendar.MONTH) + 1}-${cal.get(java.util.Calendar.DAY_OF_MONTH)}"
+    }
+
+    fun getLastFullScreenAdAtMs(): Long = prefs.getLong("ad_last_fullscreen_ms", 0L)
+
+    fun setLastFullScreenAdAtMs(timeMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("ad_last_fullscreen_ms", timeMs).apply()
+    }
+
+    fun getLastInterstitialAdAtMs(): Long = prefs.getLong("ad_last_interstitial_ms", 0L)
+
+    fun setLastInterstitialAdAtMs(timeMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("ad_last_interstitial_ms", timeMs).apply()
+    }
+
+    fun getLastAppOpenAdAtMs(): Long = prefs.getLong("ad_last_app_open_ms", 0L)
+
+    fun setLastAppOpenAdAtMs(timeMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("ad_last_app_open_ms", timeMs).apply()
+    }
+
+    fun getTodayInterstitialCount(): Int {
+        val today = todayDateKey()
+        if (prefs.getString("ad_interstitial_count_date", "") != today) return 0
+        return prefs.getInt("ad_interstitial_count", 0)
+    }
+
+    fun incrementTodayInterstitialCount() {
+        val today = todayDateKey()
+        val current = getTodayInterstitialCount()
+        prefs.edit()
+            .putString("ad_interstitial_count_date", today)
+            .putInt("ad_interstitial_count", current + 1)
+            .apply()
+    }
+
+    fun getTodayAppOpenCount(): Int {
+        val today = todayDateKey()
+        if (prefs.getString("ad_app_open_count_date", "") != today) return 0
+        return prefs.getInt("ad_app_open_count", 0)
+    }
+
+    fun incrementTodayAppOpenCount() {
+        val today = todayDateKey()
+        val current = getTodayAppOpenCount()
+        prefs.edit()
+            .putString("ad_app_open_count_date", today)
+            .putInt("ad_app_open_count", current + 1)
+            .apply()
+    }
 }
 

@@ -95,9 +95,19 @@ object AdConfig {
     var isAdsEnabled: Boolean = true
 
     /**
+     * Global ad pacing constants to prevent back-to-back or disturbing full-screen ads.
+     */
+    const val GLOBAL_POST_AD_GAP_MS = 5 * 60 * 1000L      // 5 min gap after ANY full-screen ad
+    const val INTERSTITIAL_COOLDOWN_MS = 8 * 60 * 1000L   // 8 min between automatic interstitials
+    const val INTERSTITIAL_ACTION_THRESHOLD = 5            // Minimum natural actions before interstitial
+    const val MAX_DAILY_INTERSTITIALS = 6                  // Daily cap on automatic interstitials
+    const val APP_OPEN_COOLDOWN_MS = 4 * 60 * 60 * 1000L  // 4 hours between App Open ads
+    const val MAX_DAILY_APP_OPEN = 2                       // Daily cap on App Open ads
+
+    /**
      * Tracks active full-screen ad state (Interstitial / Rewarded / App Open)
      * to prevent overlapping ads and stop AppOpenAdManager from hijacking Activity focus
-     * when returning from a full-screen AdActivity.
+     * when returning from a full-screen AdActivity or external intents (e.g. Google Drive PDF).
      */
     @Volatile
     var isFullScreenAdShowing: Boolean = false
@@ -108,14 +118,38 @@ object AdConfig {
     @Volatile
     var lastFullScreenAdDismissedAtMs: Long = 0L
 
+    @Volatile
+    private var suppressAppOpenUntilMs: Long = 0L
+
+    fun suppressNextAppOpenAd(durationMs: Long = 5 * 60 * 1000L) {
+        suppressAppOpenUntilMs = System.currentTimeMillis() + durationMs
+    }
+
+    fun isAppOpenSuppressed(): Boolean {
+        val until = suppressAppOpenUntilMs
+        if (until <= 0L) return false
+        if (System.currentTimeMillis() > until) {
+            suppressAppOpenUntilMs = 0L
+            return false
+        }
+        return true
+    }
+
+    fun clearAppOpenSuppression() {
+        suppressAppOpenUntilMs = 0L
+    }
+
     fun markFullScreenAdShown() {
         isFullScreenAdShowing = true
         fullScreenAdShownAtMs = System.currentTimeMillis()
     }
 
-    fun markFullScreenAdDismissed() {
+    fun markFullScreenAdDismissed(context: android.content.Context? = null) {
+        val now = System.currentTimeMillis()
         isFullScreenAdShowing = false
-        lastFullScreenAdDismissedAtMs = System.currentTimeMillis()
+        lastFullScreenAdDismissedAtMs = now
+        val app = context?.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp
+        app?.appPreferences?.setLastFullScreenAdAtMs(now)
     }
 
     fun isFullScreenAdCurrentlyActive(maxStaleMs: Long = 90_000L): Boolean {
@@ -127,8 +161,15 @@ object AdConfig {
         return true
     }
 
-    fun wasFullScreenAdRecentlyDismissed(gracePeriodMs: Long = 15_000L): Boolean {
-        return isFullScreenAdCurrentlyActive() || (System.currentTimeMillis() - lastFullScreenAdDismissedAtMs < gracePeriodMs)
+    fun wasFullScreenAdRecentlyDismissed(
+        gracePeriodMs: Long = GLOBAL_POST_AD_GAP_MS,
+        context: android.content.Context? = null
+    ): Boolean {
+        if (isFullScreenAdCurrentlyActive()) return true
+        val persistedLast = (context?.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp)
+            ?.appPreferences?.getLastFullScreenAdAtMs() ?: 0L
+        val lastDismissed = maxOf(lastFullScreenAdDismissedAtMs, persistedLast)
+        return lastDismissed > 0L && (System.currentTimeMillis() - lastDismissed < gracePeriodMs)
     }
 
     /**

@@ -137,6 +137,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openTtsSettings() {
+        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
         ttsManager.openTtsSettings()
     }
 

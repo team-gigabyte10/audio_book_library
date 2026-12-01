@@ -496,6 +496,8 @@ fun BookDetailsScreen(
                                             onOpenPdf(currentBook.id)
                                         } else if (!remotePdfUrl.isNullOrBlank() && (remotePdfUrl!!.contains("drive.google.com") || remotePdfUrl!!.startsWith("http"))) {
                                             try {
+                                                // Prevent App Open Ad from popping when user returns from reading Google Drive PDF
+                                                com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
                                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(remotePdfUrl))
                                                 context.startActivity(intent)
                                             } catch (e: Exception) {
@@ -670,7 +672,7 @@ fun BookDetailsScreen(
             },
             text = {
                 Text(
-                    text = "বইটির সম্পূর্ণ Google Drive পিডিএফ ডাউনলোড ও পড়ার সুবিধাটি শুধুমাত্র পেইড সদস্যদের জন্য সংরক্ষিত। পুরো বান্ডেলের সকল বই আজীবনের জন্য আনলক করতে বান্ডেল কিনুন।",
+                    text = "বইটির সম্পূর্ণ পিডিএফ ডাউনলোড ও পড়ার সুবিধাটি শুধুমাত্র পেইড সদস্যদের জন্য সংরক্ষিত। পুরো বান্ডেলের সকল বই আজীবনের জন্য আনলক করতে বান্ডেল কিনুন।",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center
                 )

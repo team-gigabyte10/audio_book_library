@@ -448,6 +448,7 @@ private fun SocialShareChannelsCard(
                     iconColor = Color(0xFF25D366),
                     icon = Icons.Default.Chat,
                     onClick = {
+                        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
                         try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -466,6 +467,7 @@ private fun SocialShareChannelsCard(
                     iconColor = Color(0xFF0084FF),
                     icon = Icons.Default.Send,
                     onClick = {
+                        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
                         try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -484,6 +486,7 @@ private fun SocialShareChannelsCard(
                     iconColor = Color(0xFF0088CC),
                     icon = Icons.Default.Send,
                     onClick = {
+                        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
                         try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -502,6 +505,7 @@ private fun SocialShareChannelsCard(
                     iconColor = Color(0xFF10B981),
                     icon = Icons.Default.Sms,
                     onClick = {
+                        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
                         try {
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 data = Uri.parse("sms:")
@@ -1086,6 +1090,7 @@ fun createShareMessage(referralCode: String, pricingConfig: AppPricingConfig): S
 }
 
 private fun shareReferralIntent(context: Context, referralCode: String, pricingConfig: AppPricingConfig) {
+    com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
     val shareText = createShareMessage(referralCode, pricingConfig)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
