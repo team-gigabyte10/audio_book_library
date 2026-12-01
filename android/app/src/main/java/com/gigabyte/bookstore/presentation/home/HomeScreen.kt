@@ -152,6 +152,17 @@ fun HomeScreen(
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
     val isGuest = !isLoggedIn
     val activeNotice by viewModel.activeNotice.collectAsStateWithLifecycle()
+    val homeApp = LocalContext.current.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp
+    val pricingConfig = homeApp?.appPreferences?.pricingConfig?.collectAsStateWithLifecycle()?.value
+        ?: com.gigabyte.bookstore.data.models.AppPricingConfig()
+    fun formatPriceBn(pkgId: String): String {
+        val price = pricingConfig.getPackagePrice(pkgId).toInt().toString()
+        val bnDigits = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
+        val bnStr = buildString {
+            for (ch in price) append(if (ch in '0'..'9') bnDigits[ch - '0'] else ch)
+        }
+        return "$bnStr টাকা"
+    }
 
     var showNoticeManagementDialog by remember { mutableStateOf(false) }
     var showBookPolicyDialog by remember { mutableStateOf(false) }
@@ -497,7 +508,7 @@ fun HomeScreen(
                                 subtitle = bundle?.subtitle ?: "৫০+ বিশ্বসেরা বই, জীবনী, ক্যারিয়ার ও মোটিভেশনাল সংকলন",
                                 badgeText = "📚 বাংলা বই বান্ডেল",
                                 badgeColor = Color(0xFF0D9488),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("audiobook_bundle"),
                                 isPurchased = isAudiobookUnlocked,
                                 imageUrl = bundle?.coverUrl,
                                 country = CourseCountry.BUNDLE,
@@ -537,7 +548,7 @@ fun HomeScreen(
                                 subtitle = "একই বাক্য ১০টি অঞ্চলে পাশাপাশি (চাটগাঁইয়া, নোয়াখালী, সিলেটি, ঢাকাইয়া, বরিশাইল্লা, বরেন্দ্রী, রংপুরিয়া, খুলনা, ময়মনসিংহ ও কলকাতা)",
                                 badgeText = "🎭 ১০টি আঞ্চলিক কথ্য রূপ",
                                 badgeColor = Color(0xFF006A4E),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("regional_course"),
                                 isPurchased = isRegionalBanglaUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.BANGLADESH,
@@ -569,7 +580,7 @@ fun HomeScreen(
                                 subtitle = englishSubtitle,
                                 badgeText = spokenBanner?.tag?.ifBlank { null } ?: "🇬🇧 স্পোকেন ইংলিশ কোর্স",
                                 badgeColor = Color(0xFF1565C0),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("english_course"),
                                 isPurchased = isEnglishUnlocked,
                                 imageUrl = englishImageUrl,
                                 country = CourseCountry.UK,
@@ -601,7 +612,7 @@ fun HomeScreen(
                                 subtitle = japaneseSubtitle,
                                 badgeText = japaneseBanner?.tag?.ifBlank { null } ?: "🇯🇵 জাপানি ভাষা কোর্স",
                                 badgeColor = Color(0xFFC62828),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("japanese_course"),
                                 isPurchased = isJapaneseUnlocked,
                                 imageUrl = japaneseImageUrl,
                                 country = CourseCountry.JAPAN,
@@ -621,7 +632,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে উর্দু হরফ, উচ্চারণ, অতীত কাল, اضافত ও মার্জিত উর্দু",
                                 badgeText = "🇵🇰 উর্দু ভাষা কোর্স",
                                 badgeColor = Color(0xFF1B5E20),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("urdu_course"),
                                 isPurchased = isUrduUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.PAKISTAN,
@@ -641,7 +652,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে দেবনগরী, অতীত কাল, শর্তসাপেক্ষ বাক্য ও কথ্য হিন্দি",
                                 badgeText = "🇮🇳 হিন্দি ভাষা কোর্স",
                                 badgeColor = Color(0xFFE65100),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("hindi_course"),
                                 isPurchased = isHindiUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.INDIA,
@@ -661,7 +672,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে জার্মান ভাষা, A1/A2/B1 ও নার্সিং এবং উচ্চশিক্ষার স্পেশালিস্ট ট্র্যাক",
                                 badgeText = "🇩🇪 জার্মান ভাষা কোর্স",
                                 badgeColor = Color(0xFF004D40),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("german_course"),
                                 isPurchased = isGermanUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.GERMANY,
@@ -681,7 +692,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে পিনইন, ৪টি সুর, হালাল খাবার, কেনাকাটা ও দৈনন্দিন ম্যান্ডারিন কথা বলা",
                                 badgeText = "🇨🇳 চাইনিজ ভাষা কোর্স",
                                 badgeColor = Color(0xFFC62828),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("chinese_course"),
                                 isPurchased = isChineseUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.CHINA,
@@ -701,7 +712,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে মাখরাজ, হরকত, দৈনন্দিন আরবি ও সৌদি-দুবাই-ওমরাহ কথোপকথন",
                                 badgeText = "🇸🇦 আরবি ভাষা কোর্স",
                                 badgeColor = Color(0xFF006C35),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("arabic_course"),
                                 isPurchased = isArabicUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.SAUDI_ARABIA,
@@ -721,7 +732,7 @@ fun HomeScreen(
                                 subtitle = "বাংলা থেকে সহজ নিয়মে হাঙ্গুল, বাচ্ছিম, কোরিয়া প্রবাস, দৈনন্দিন ও কর্মক্ষেত্রের কথোপকথন",
                                 badgeText = "🇰🇷 কোরিয়ান ভাষা কোর্স",
                                 badgeColor = Color(0xFF0047A0),
-                                priceText = "১০০ টাকা",
+                                priceText = formatPriceBn("korean_course"),
                                 isPurchased = isKoreanUnlocked,
                                 imageUrl = null,
                                 country = CourseCountry.SOUTH_KOREA,

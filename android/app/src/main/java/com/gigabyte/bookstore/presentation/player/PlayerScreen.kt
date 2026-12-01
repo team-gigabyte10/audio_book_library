@@ -186,7 +186,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             contentDescription = "বুকমার্ক",
-                            tint = if (isBookmarked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            tint = if (isBookmarked) Color(0xFFFFD54F) else Color.White
                         )
                     }
 
@@ -215,7 +215,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "প্লেয়ার বন্ধ করুন",
-                            tint = MaterialTheme.colorScheme.error
+                            tint = Color(0xFFFFCDD2)
                         )
                     }
                 }

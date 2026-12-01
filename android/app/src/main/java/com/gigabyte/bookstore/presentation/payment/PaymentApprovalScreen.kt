@@ -55,18 +55,18 @@ enum class PaymentFilter(val label: String) {
 
 fun getPaymentPackageLabel(packageType: String): String {
     return when (packageType) {
-        "english_course" -> "🗣️ স্পোকেন ইংলিশ (৳১০০)"
-        "quran_course" -> "📖 সহজে কুরআন শিক্ষা (৳১০০)"
-        "regional_course" -> "🇧🇩 বিভাগীয় আঞ্চলিক ভাষা (৳১০০)"
-        "japanese_course" -> "🇯🇵 জাপানিজ স্পোকেন (৳১০০)"
-        "urdu_course" -> "🇵🇰 উর্দু স্পোকেন (৳১০০)"
-        "hindi_course" -> "🇮🇳 হিন্দি স্পোকেন (৳১০০)"
-        "german_course" -> "🇩🇪 জার্মান স্পোকেন (৳১০০)"
-        "chinese_course" -> "🇨🇳 চাইনিজ স্পোকেন (৳১০০)"
-        "arabic_course" -> "🇸🇦 আরবি স্পোকেন (৳১০০)"
-        "korean_course" -> "🇰🇷 কোরিয়ান স্পোকেন (৳১০০)"
-        "mega_bundle" -> "⭐ মেগা বান্ডেল (৩টি কোর্স - ৳২৫০)"
-        else -> "📚 অডিওবুক বান্ডেল (৳১০০)"
+        "english_course" -> "🗣️ স্পোকেন ইংলিশ কোর্স"
+        "quran_course" -> "📖 সহজে কুরআন শিক্ষা"
+        "regional_course" -> "🇧🇩 বিভাগীয় আঞ্চলিক ভাষা"
+        "japanese_course" -> "🇯🇵 জাপানিজ স্পোকেন কোর্স"
+        "urdu_course" -> "🇵🇰 উর্দু স্পোকেন কোর্স"
+        "hindi_course" -> "🇮🇳 হিন্দি স্পোকেন কোর্স"
+        "german_course" -> "🇩🇪 জার্মান স্পোকেন কোর্স"
+        "chinese_course" -> "🇨🇳 চাইনিজ স্পোকেন কোর্স"
+        "arabic_course" -> "🇸🇦 আরবি স্পোকেন কোর্স"
+        "korean_course" -> "🇰🇷 কোরিয়ান স্পোকেন কোর্স"
+        "mega_bundle" -> "⭐ মেগা বান্ডেল (সকল কোর্স)"
+        else -> "📚 অডিওবুক বান্ডেল"
     }
 }
 

@@ -415,13 +415,13 @@ fun PaymentScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = Color.White
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
                                     contentDescription = "ব্যালেন্স ও ডেটা রিলোড করুন",
-                                    tint = MaterialTheme.colorScheme.onSurface
+                                    tint = Color.White
                                 )
                             }
                         }
@@ -855,7 +855,7 @@ fun PaymentScreen(
                                             text = "✅ '${selectedPackage.title}' ইতোমধ্যে আপনার অ্যাকাউন্টে সক্রিয় আছে।",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = Color(0xFF065F46)
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -918,7 +918,7 @@ fun PaymentScreen(
                                             text = "উইথড্র ছাড়াই সরাসরি নগদ ক্যাশ আয়:",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.5.sp,
-                                            color = Color(0xFF047857)
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -1058,7 +1058,7 @@ fun PaymentScreen(
                                         text = "আমার QR কোড",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF047857)
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -1191,7 +1191,7 @@ fun PaymentScreen(
                                     Text(
                                         text = "ℹ️ প্রাপক ইতোমধ্যে সব কোর্স ও মেগা বান্ডেল সম্পন্ন করেছেন।",
                                         fontSize = 11.5.sp,
-                                        color = Color(0xFFB91C1C)
+                                        color = MaterialTheme.colorScheme.error
                                     )
                                 }
 
@@ -1216,7 +1216,7 @@ fun PaymentScreen(
                                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(imageVector = Icons.Default.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(text = recipientError!!, fontSize = 11.5.sp, color = Color(0xFF991B1B))
+                                        Text(text = recipientError!!, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -1292,14 +1292,14 @@ fun PaymentScreen(
                             text = "সব কোর্স সফলভাবে আনলক করা হয়েছে!",
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
-                            color = Color(0xFF065F46)
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "🎉 অভিনন্দন! আপনার অ্যাকাউন্টে সব কোর্স ও বান্ডেল ইতোমধ্যে সক্রিয় রয়েছে। নতুন কোনো পেমেন্টের প্রয়োজন নেই।",
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            color = Color(0xFF047857)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -1405,12 +1405,12 @@ fun PaymentScreen(
                                 text = "এই কোর্সটি ইতোমধ্যে আপনার আনলক করা আছে!",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = Color(0xFF065F46)
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "আপনি সরাসরি হোম বা লাইব্রেরি থেকে পুরো কনটেন্ট উপভোগ করতে পারেন।",
                                 fontSize = 12.sp,
-                                color = Color(0xFF047857)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -1653,7 +1653,7 @@ fun PaymentScreen(
                                             text = "$selectedMethod Merchant",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 14.sp,
-                                            color = Color(0xFF047857)
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Surface(
                                             color = Color(0xFF10B981),

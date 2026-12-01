@@ -16,7 +16,7 @@ data class AppPricingConfig(
     val playStoreAppUrl: String = DEFAULT_PLAY_STORE_URL,
     val minRequiredVersionCode: Int = 1,
     val latestVersionCode: Int = 1,
-    val latestVersionName: String = "1.5",
+    val latestVersionName: String = com.gigabyte.bookstore.BuildConfig.VERSION_NAME,
     val isForceUpdateRequired: Boolean = false,
     val updateTitle: String = DEFAULT_UPDATE_TITLE,
     val updateMessage: String = DEFAULT_UPDATE_MESSAGE,

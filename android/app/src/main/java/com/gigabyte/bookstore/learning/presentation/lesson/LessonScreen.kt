@@ -134,6 +134,8 @@ fun LessonScreen(
     val germanAvailable by viewModel.germanAvailable.collectAsStateWithLifecycle()
     val arabicAvailable by viewModel.arabicAvailable.collectAsStateWithLifecycle()
     val chineseAvailable by viewModel.chineseAvailable.collectAsStateWithLifecycle()
+    val japaneseAvailable by viewModel.japaneseAvailable.collectAsStateWithLifecycle()
+    val koreanAvailable by viewModel.koreanAvailable.collectAsStateWithLifecycle()
     val arabicMaleVoiceAvailable by viewModel.arabicMaleVoiceAvailable.collectAsStateWithLifecycle()
     val quranReciter by viewModel.quranReciter.collectAsStateWithLifecycle()
     val urFemaleSpeaker by viewModel.urFemaleSpeaker.collectAsStateWithLifecycle()
@@ -235,6 +237,24 @@ fun LessonScreen(
                         } else if (banglaAvailable == false && settings.bnAudio) {
                             VoiceWarning("বাংলা ভয়েস নেই, তাই বাংলা অর্থ শুধু লেখা হিসেবে দেখানো হবে।")
                         }
+                    } else if (viewModel.isJapanese) {
+                        if (japaneseAvailable == false) {
+                            VoiceWarning("এই ফোনে জাপানি ভয়েস নেই। ফোনের Text-to-speech সেটিংস থেকে Japanese (Japan) ভয়েস ইনস্টল করুন। ততক্ষণ বাংলা উচ্চারণ দেখে পড়ুন।")
+                        } else if (banglaAvailable == false && settings.bnAudio) {
+                            VoiceWarning("বাংলা ভয়েস নেই, তাই বাংলা অর্থ শুধু লেখা হিসেবে দেখানো হবে।")
+                        }
+                    } else if (viewModel.isSpokenArabic) {
+                        if (arabicAvailable == false) {
+                            VoiceWarning("এই ফোনে আরবি ভয়েস নেই। ফোনের Text-to-speech সেটিংস থেকে Arabic ভয়েস ইনস্টল করুন। ততক্ষণ আরবি লেখা ও বাংলা উচ্চারণ দেখে পড়ুন।")
+                        } else if (banglaAvailable == false && settings.bnAudio) {
+                            VoiceWarning("বাংলা ভয়েস নেই, তাই বাংলা অর্থ শুধু লেখা হিসেবে দেখানো হবে।")
+                        }
+                    } else if (viewModel.isKorean) {
+                        if (koreanAvailable == false) {
+                            VoiceWarning("এই ফোনে কোরিয়ান ভয়েস নেই। ফোনের Text-to-speech সেটিংস থেকে Korean (South Korea) ভয়েস ইনস্টল করুন। ততক্ষণ বাংলা উচ্চারণ দেখে পড়ুন।")
+                        } else if (banglaAvailable == false && settings.bnAudio) {
+                            VoiceWarning("বাংলা ভয়েস নেই, তাই বাংলা অর্থ শুধু লেখা হিসেবে দেখানো হবে।")
+                        }
                     } else if (englishAvailable == false) {
                         VoiceWarning("ইংরেজি ভয়েস ইনস্টল করা নেই। ফোনের Text-to-speech সেটিংস থেকে English (US) ভয়েস ইনস্টল করুন।")
                     } else if (banglaAvailable == false && settings.bnAudio) {
@@ -289,8 +309,8 @@ fun LessonScreen(
                             Surface(
                                 onClick = { showFullSurahPage = !showFullSurahPage },
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                                color = if (showFullSurahPage) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (showFullSurahPage) Color(0xFF81C784) else MaterialTheme.colorScheme.outlineVariant)
+                                color = if (showFullSurahPage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (showFullSurahPage) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -300,14 +320,14 @@ fun LessonScreen(
                                     Icon(
                                         imageVector = if (showFullSurahPage) Icons.Default.Headphones else Icons.Default.Info,
                                         contentDescription = null,
-                                        tint = if (showFullSurahPage) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         if (showFullSurahPage) "কার্ড ভিউ" else "এক পাতায় দেখুন",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (showFullSurahPage) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -393,8 +413,8 @@ fun LessonScreen(
                         if (viewModel.isQuran && showFullSurahPage) {
                             Surface(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                                color = Color(0xFFE8F5E9).copy(alpha = 0.7f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF81C784).copy(alpha = 0.6f)),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                             ) {
                                 Row(
@@ -408,13 +428,13 @@ fun LessonScreen(
                                             text = content.lesson.titleBn ?: content.lesson.titleTarget ?: "",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF1B5E20)
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                         Text(
                                             text = if (isDuaLesson) "মোট ${items.size}টি দুআ • সহীহ আরবি উচ্চারণ"
                                                    else "মোট ${items.size}টি আয়াত • পুরুষ ক্বারীর তিলাওয়াত",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF2E7D32)
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                         )
                                     }
                                     Surface(

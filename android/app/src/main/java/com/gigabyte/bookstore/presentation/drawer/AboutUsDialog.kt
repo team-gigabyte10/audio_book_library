@@ -138,7 +138,7 @@ fun AboutUsDialog(
                         )
                     ) {
                         Text(
-                            text = "Version 1.2.0 • Release $currentYear",
+                            text = "Version ${com.gigabyte.bookstore.BuildConfig.VERSION_NAME} • Release $currentYear",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

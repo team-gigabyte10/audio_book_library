@@ -836,8 +836,8 @@ fun AppNavHost(
                 onOpenLesson = { lessonId ->
                     navController.navigate(Screen.LearnLesson.createRoute(lessonId))
                 },
-                onOpenCourseSyllabus = {
-                    navController.navigate(Screen.CourseSyllabus.createRoute("present"))
+                onOpenCourseSyllabus = { courseKey ->
+                    navController.navigate(Screen.CourseSyllabus.createRoute(courseKey))
                 },
                 onOpenIntro = { asset ->
                     navController.navigate(Screen.LearnIntro.createRoute(asset))

@@ -591,7 +591,7 @@ class AppPreferences(context: Context) {
             playStoreAppUrl = prefs.getString(KEY_PLAY_STORE_APP_URL, AppPricingConfig.DEFAULT_PLAY_STORE_URL) ?: AppPricingConfig.DEFAULT_PLAY_STORE_URL,
             minRequiredVersionCode = prefs.getInt(KEY_MIN_REQUIRED_VERSION_CODE, 1),
             latestVersionCode = prefs.getInt(KEY_LATEST_VERSION_CODE, 1),
-            latestVersionName = prefs.getString(KEY_LATEST_VERSION_NAME, "1.5") ?: "1.5",
+            latestVersionName = prefs.getString(KEY_LATEST_VERSION_NAME, com.gigabyte.bookstore.BuildConfig.VERSION_NAME) ?: com.gigabyte.bookstore.BuildConfig.VERSION_NAME,
             isForceUpdateRequired = prefs.getBoolean(KEY_FORCE_UPDATE_REQUIRED, false),
             updateTitle = prefs.getString(KEY_UPDATE_TITLE, AppPricingConfig.DEFAULT_UPDATE_TITLE) ?: AppPricingConfig.DEFAULT_UPDATE_TITLE,
             updateMessage = prefs.getString(KEY_UPDATE_MESSAGE, AppPricingConfig.DEFAULT_UPDATE_MESSAGE) ?: AppPricingConfig.DEFAULT_UPDATE_MESSAGE

@@ -286,7 +286,7 @@ fun BookCategoriesScreen(
                                             text = "সকল বান্ডেল (${uiState.allBooks.size})",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isAll) Color.White else MaterialTheme.colorScheme.onSurface
+                                                color = if (isAll) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                             ),
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
@@ -306,7 +306,7 @@ fun BookCategoriesScreen(
                                             text = "${bundle.title} (${bundle.bookCount})",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                             ),
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )

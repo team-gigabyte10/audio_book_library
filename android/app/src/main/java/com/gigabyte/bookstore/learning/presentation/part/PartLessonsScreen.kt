@@ -419,7 +419,7 @@ private fun PartOverviewBanner(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "PART 0$partOrder · A1 FOUNDATION",
+                            text = "PART 0$partOrder · COURSE MODULE",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = theme.accentColor,
@@ -535,7 +535,7 @@ private fun PartLessonCard(
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
                     Text(
-                        text = "🔥 VERY IMPORTANT FOR SPOKEN ENGLISH",
+                        text = "🔥 অতি গুরুত্বপূর্ণ লেসন (VERY IMPORTANT)",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFFE11D48),

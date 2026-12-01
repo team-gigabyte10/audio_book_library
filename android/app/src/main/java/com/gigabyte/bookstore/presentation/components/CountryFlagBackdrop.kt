@@ -35,7 +35,7 @@ enum class CourseCountry(val code: String, val titleBn: String, val flagEmoji: S
         fun fromLanguageKey(key: String?): CourseCountry {
             val k = key?.trim()?.lowercase().orEmpty()
             return when {
-                k.startsWith("en") || k.contains("english") -> UK
+                k.startsWith("en") || k.contains("english") || k == "present" || k == "past" || k == "future" || k.startsWith("fut") -> UK
                 k.startsWith("jp") || k.startsWith("ja") || k.contains("japanese") -> JAPAN
                 k.startsWith("ur") || k.contains("urdu") -> PAKISTAN
                 k.startsWith("hi") || k.contains("hindi") -> INDIA

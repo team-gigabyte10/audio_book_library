@@ -33,12 +33,11 @@ class MainActivity : ComponentActivity() {
             }
 
             // Modern, official Android 15+ edge-to-edge system bar configuration
+            // Status bar sits over dark teal/dark scrim in both Light & Dark modes -> always white icons
+            // Navigation bar adapts to Light/Dark screen surface via SystemBarStyle.auto
             DisposableEffect(isDarkTheme) {
                 enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(
-                        android.graphics.Color.TRANSPARENT,
-                        android.graphics.Color.TRANSPARENT
-                    ) { isDarkTheme },
+                    statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
                     navigationBarStyle = SystemBarStyle.auto(
                         android.graphics.Color.TRANSPARENT,
                         android.graphics.Color.TRANSPARENT

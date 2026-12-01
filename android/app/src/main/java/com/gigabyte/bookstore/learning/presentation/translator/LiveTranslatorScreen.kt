@@ -339,7 +339,7 @@ fun LiveTranslatorScreen(
                                                 text = "🎁 ৩ দিনের ফ্রি ট্রায়াল সক্রিয় আছে!",
                                                 style = MaterialTheme.typography.titleSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF047857)
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             )
                                             val timeText = if (uiState.trialRemainingDays > 0) {
@@ -351,7 +351,7 @@ fun LiveTranslatorScreen(
                                                 text = timeText,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF059669)
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
                                             )
                                         }
                                     }

@@ -203,7 +203,7 @@ fun BookUnlockDialog(
                         if (allowRewardAd) {
                             BookBenefitRow("সম্পূর্ণ বই পড়তে পারবেন (${rewardHours} ঘণ্টা ফ্রি)")
                             BookBenefitRow("বাংলা অডিও ও রিডার সিনক্রোনাইজেশন")
-                            BookBenefitRow("পিডিএফ ডকুমেন্ট ডাউনলোড ও পড়ার সুবিধা")
+                            BookBenefitRow("অফলাইন অডিও প্লেয়ার ও চ্যাপ্টার নেভিগেশন")
                         } else {
                             BookBenefitRow("সকল প্রিমিয়াম বই পড়ার আজীবন আনলিমিটেড অ্যাক্সেস")
                             BookBenefitRow("বাংলা অডিও ও রিডার সিনক্রোনাইজেশন")

@@ -75,8 +75,9 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        if (amount < 100.0) {
-            _actionMessage.value = "সর্বনিম্ন উত্তোলনের পরিমাণ ১০০ টাকা।"
+        val minWithdrawal = appPreferences.pricingConfig.value.minWithdrawalAmount
+        if (amount < minWithdrawal) {
+            _actionMessage.value = "সর্বনিম্ন উত্তোলনের পরিমাণ ${minWithdrawal.toInt()} টাকা।"
             return
         }
 

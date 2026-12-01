@@ -60,7 +60,7 @@ fun LastReadScreen(
     onOpenBookDetails: (String) -> Unit,
     onOpenLibrary: () -> Unit = {},
     onOpenLesson: (String) -> Unit,
-    onOpenCourseSyllabus: () -> Unit = {},
+    onOpenCourseSyllabus: (String) -> Unit = {},
     onOpenIntro: (String) -> Unit = {}
 ) {
     val playbackHistoryList by viewModel.playbackHistoryList.collectAsStateWithLifecycle()
@@ -192,22 +192,27 @@ fun LastReadScreen(
                         }
                     }
 
-                    // 2. English Spoken Course Section (ONLY if user actually started/read a lesson)
-                    if (continueLesson != null) {
+                    // 2. Active Spoken / Learning Course Section (dynamic per lesson language)
+                    continueLesson?.let { activeLesson ->
+                        val courseMeta = resolveLastReadCourseMeta(activeLesson.lessonId)
                         item {
                             SectionHeader(
-                                title = "🇬🇧 স্পোকেন ইংলিশ মাস্টারক্লাস",
+                                title = courseMeta.sectionTitle,
                                 subtitle = "আপনার চলমান ও সর্বশেষ অনুশীলন করা লেসন"
                             )
                         }
 
                         item {
                             EnglishCourseLastReadCard(
-                                continueLesson = continueLesson!!,
+                                continueLesson = activeLesson,
+                                badgeLabel = courseMeta.badgeLabel,
+                                subtitleLabel = courseMeta.subtitleLabel,
                                 onContinueLesson = {
-                                    onOpenLesson(continueLesson!!.lessonId)
+                                    onOpenLesson(activeLesson.lessonId)
                                 },
-                                onOpenCourse = onOpenCourseSyllabus
+                                onOpenCourse = {
+                                    onOpenCourseSyllabus(courseMeta.syllabusCourseKey)
+                                }
                             )
                         }
                     }
@@ -392,9 +397,36 @@ private fun AudiobookHistoryCard(
     }
 }
 
+private data class LastReadCourseMeta(
+    val sectionTitle: String,
+    val badgeLabel: String,
+    val subtitleLabel: String,
+    val syllabusCourseKey: String
+)
+
+private fun resolveLastReadCourseMeta(lessonId: String): LastReadCourseMeta {
+    val id = lessonId.trim().lowercase()
+    return when {
+        id.startsWith("qr-") -> LastReadCourseMeta("📖 সহজে কুরআন শিক্ষা", "📖 কুরআন শিক্ষা", "সহীহ তিলাওয়াত ও তাজবীদ অনুশীলন", "quran")
+        id.startsWith("bd-") -> LastReadCourseMeta("🇧🇩 বাংলা আঞ্চলিক ভাষা", "🇧🇩 আঞ্চলিক ভাষা", "১০টি অঞ্চলের তুলনামূলক কথোপকথন", "regional_bangla")
+        id.startsWith("jp-") || id.startsWith("ja-") -> LastReadCourseMeta("🇯🇵 জাপানি ভাষা কোর্স", "🇯🇵 জাপানি স্পোকেন", "সহজ নিয়মে জাপানি ভাষা ও JLPT প্রস্তুতি", "jp_standard")
+        id.startsWith("zh-") -> LastReadCourseMeta("🇨🇳 চাইনিজ (ম্যান্ডারিন) কোর্স", "🇨🇳 চাইনিজ স্পোকেন", "পিনইন ও দৈনন্দিন ম্যান্ডারিন কথোপকথন", "zh_hsk1")
+        id.startsWith("de-") -> LastReadCourseMeta("🇩🇪 জার্মান ভাষা কোর্স", "🇩🇪 জার্মান স্পোকেন", "A1/A2/B1 ও প্রফেশনাল জার্মান অনুশীলন", "de_standard")
+        id.startsWith("ar-") -> LastReadCourseMeta("🇸🇦 আরবি স্পোকেন কোর্স", "🇸🇦 আরবি স্পোকেন", "দৈনন্দিন ও গাল্ফ প্রবাস আরবি কথোপকথন", "ar_standard")
+        id.startsWith("ko-") -> LastReadCourseMeta("🇰🇷 কোরিয়ান ভাষা কোর্স", "🇰🇷 কোরিয়ান স্পোকেন", "হাঙ্গুল ও EPS-TOPIK কথোপকথন", "ko_standard")
+        id.startsWith("ur-") -> LastReadCourseMeta("🇵🇰 উর্দু স্পোকেন কোর্স", "🇵🇰 উর্দু স্পোকেন", "সহজ নিয়মে মার্জিত উর্দু কথোপকথন", "ur_standard")
+        id.startsWith("hi-") -> LastReadCourseMeta("🇮🇳 হিন্দি স্পোকেন কোর্স", "🇮🇳 হিন্দি স্পোকেন", "সহজ নিয়মে দৈনন্দিন কথ্য হিন্দি", "hi_standard")
+        id.startsWith("past") || id.contains("-past-") -> LastReadCourseMeta("🇬🇧 স্পোকেন ইংলিশ মাস্টারক্লাস", "🇬🇧 স্পোকেন ইংলিশ", "অতীত কাল ও দৈনন্দিন ইংরেজি অনুশীলন", "past")
+        id.startsWith("fut") || id.contains("-future-") -> LastReadCourseMeta("🇬🇧 স্পোকেন ইংলিশ মাস্টারক্লাস", "🇬🇧 স্পোকেন ইংলিশ", "ভবিষ্যৎ কাল ও ইংরেজি অনুশীলন", "future")
+        else -> LastReadCourseMeta("🇬🇧 স্পোকেন ইংলিশ মাস্টারক্লাস", "🇬🇧 স্পোকেন ইংলিশ", "সহজ নিয়মে স্পোকেন ইংলিশ অনুশীলন", "present")
+    }
+}
+
 @Composable
 private fun EnglishCourseLastReadCard(
     continueLesson: ContinueLesson,
+    badgeLabel: String = "🇬🇧 স্পোকেন ইংলিশ",
+    subtitleLabel: String = "সহজ নিয়মে স্পোকেন অনুশীলন",
     onContinueLesson: () -> Unit,
     onOpenCourse: () -> Unit
 ) {
@@ -429,7 +461,7 @@ private fun EnglishCourseLastReadCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "🇬🇧 স্পোকেন ইংলিশ",
+                            text = badgeLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -461,7 +493,7 @@ private fun EnglishCourseLastReadCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "সহজ নিয়মে কথা বলুন (Be-Verbs & Practice)",
+                    text = subtitleLabel,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

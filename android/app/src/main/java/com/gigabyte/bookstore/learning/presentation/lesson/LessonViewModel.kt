@@ -56,6 +56,8 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
     val germanAvailable: StateFlow<Boolean?> = engine.germanAvailable
     val arabicAvailable: StateFlow<Boolean?> = engine.arabicAvailable
     val chineseAvailable: StateFlow<Boolean?> = engine.chineseAvailable
+    val japaneseAvailable: StateFlow<Boolean?> = engine.japaneseAvailable
+    val koreanAvailable: StateFlow<Boolean?> = engine.koreanAvailable
     val arabicMaleVoiceAvailable: StateFlow<Boolean?> = engine.arabicMaleVoiceAvailable
     val quranReciter: StateFlow<String> = preferences.learnQuranReciter
     val urFemaleSpeaker: StateFlow<Boolean> = preferences.learnUrFemaleSpeaker
@@ -66,6 +68,9 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
     val isRegionalBangla: Boolean = lessonId.startsWith("bd-")
     val isQuran: Boolean = lessonId.startsWith("qr-")
     val isChinese: Boolean = lessonId.startsWith("zh-")
+    val isJapanese: Boolean = lessonId.startsWith("jp-") || lessonId.startsWith("ja-")
+    val isSpokenArabic: Boolean = lessonId.startsWith("ar-")
+    val isKorean: Boolean = lessonId.startsWith("ko-")
 
     val settings: StateFlow<LearnSettings> = combine(
         combine(

@@ -134,7 +134,19 @@ private fun QuestionBody(question: QuizQuestion, state: QuizUiState, viewModel: 
             Options(question.options, question.answerIndex, state, viewModel::selectOption)
         }
         is QuizQuestion.BanglaPickTarget -> {
-            Text("সঠিক ইংরেজি বাক্যটি বেছে নিন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val langLabel = when {
+                question.item.id.startsWith("jp-") || question.item.id.startsWith("ja-") -> "জাপানি"
+                question.item.id.startsWith("zh-") -> "চাইনিজ"
+                question.item.id.startsWith("de-") -> "জার্মান"
+                question.item.id.startsWith("ar-") -> "আরবি"
+                question.item.id.startsWith("qr-") -> "আরবি/কুরআন"
+                question.item.id.startsWith("ko-") -> "কোরিয়ান"
+                question.item.id.startsWith("ur-") -> "উর্দু"
+                question.item.id.startsWith("hi-") -> "হিন্দি"
+                question.item.id.startsWith("bd-") -> "আঞ্চলিক"
+                else -> "ইংরেজি"
+            }
+            Text("সঠিক $langLabel বাক্যটি বেছে নিন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(question.item.bn.orEmpty(), fontSize = 22.sp, lineHeight = 30.sp)
             Options(question.options, question.answerIndex, state, viewModel::selectOption)
         }

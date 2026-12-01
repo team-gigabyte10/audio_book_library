@@ -83,7 +83,7 @@ fun ReferAndEarnScreen(
                 },
                 actions = {
                     IconButton(onClick = { showMyQrDialog = true }) {
-                        Icon(imageVector = Icons.Default.QrCode, contentDescription = "My QR Code", tint = Color(0xFF10B981))
+                        Icon(imageVector = Icons.Default.QrCode, contentDescription = "My QR Code", tint = Color(0xFFFFD54F))
                     }
                     IconButton(onClick = { viewModel.loadData() }) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
@@ -367,7 +367,7 @@ private fun ReferralCodeShareCard(
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 4.sp,
-                    color = Color(0xFF047857),
+                    color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
@@ -666,7 +666,7 @@ private fun InstantCashResellBanner(
                         text = "💼 উইথড্র ছাড়াই সাথে সাথে ক্যাশ টাকা হাতে নিন!",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = Color(0xFF047857)
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = "কোর্স রিসেলার এজেন্ট মডেল",
@@ -776,7 +776,7 @@ private fun ReferralEarningsSummaryCard(
                         text = "৳ ${"%.2f".format(currentBalance)}",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF047857)
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -805,7 +805,7 @@ private fun ReferralEarningsSummaryCard(
                         ) {
                             Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, tint = Color(0xFF047857), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "কোর্স কিনুন", color = Color(0xFF047857), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            Text(text = "কোর্স কিনুন", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
                     }
                 }
@@ -896,8 +896,8 @@ private fun ReferredFriendItemCard(user: ReferredUserItem) {
                 shape = RoundedCornerShape(6.dp)
             ) {
                 Text(
-                    text = if (user.isPaid) "🟢 পেইড মেম্বার (+৳২০)" else "🟡 ফ্রি ট্রায়াল (কিনলে ৳২০)",
-                    color = if (user.isPaid) Color(0xFF047857) else Color(0xFFB45309),
+                    text = if (user.isPaid) "🟢 পেইড মেম্বার" else "🟡 ফ্রি ট্রায়াল",
+                    color = if (user.isPaid) MaterialTheme.colorScheme.primary else Color(0xFFF59E0B),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1029,13 +1029,13 @@ private fun ReferralWithdrawDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("উত্তোলনের পরিমাণ (সর্বনিম্ন ৳ ১০০)") },
+                    label = { Text("উত্তোলনের পরিমাণ (সর্বনিম্ন ৳ ${minWithdrawal.toInt()})") },
                     singleLine = true,
                     isError = amountText.isNotBlank() && (!isAmountValid),
                     supportingText = {
                         if (amountText.isNotBlank()) {
                             if (amount < minWithdrawal) {
-                                Text("সর্বনিম্ন ১০০ টাকা লিখতে হবে", color = MaterialTheme.colorScheme.error)
+                                Text("সর্বনিম্ন ${minWithdrawal.toInt()} টাকা লিখতে হবে", color = MaterialTheme.colorScheme.error)
                             } else if (amount > currentBalance) {
                                 Text("ব্যালেন্সের চেয়ে বেশি তোলা যাবে না", color = MaterialTheme.colorScheme.error)
                             }

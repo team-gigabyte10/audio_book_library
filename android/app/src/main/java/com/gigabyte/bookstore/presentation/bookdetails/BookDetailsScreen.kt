@@ -220,7 +220,7 @@ fun BookDetailsScreen(
                         Icon(
                             imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             contentDescription = "বুকমার্ক",
-                            tint = if (isBookmarked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            tint = if (isBookmarked) Color(0xFFFFD54F) else Color.White
                         )
                     }
 
@@ -416,7 +416,7 @@ fun BookDetailsScreen(
                                         text = "✓ ক্যাটাগরির ফ্রি প্রিভিউ বই: সম্পূর্ণ বইটি ফ্রিতে পড়তে পারবেন!",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF065F46)
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -571,7 +571,7 @@ fun BookDetailsScreen(
                                         text = "✓ বিজ্ঞাপন রিওয়ার্ড সক্রিয়: পরবর্তী ${remainingHours} ঘণ্টা বইটি সম্পূর্ণ ফ্রি!",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF065F46),
+                                        color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -681,7 +681,7 @@ fun BookDetailsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "বান্ডেল কিনুন ($bundlePrice টাকা)",
+                        text = "বান্ডেল কিনুন (${bundlePrice.toInt()} টাকা)",
                         fontWeight = FontWeight.Bold
                     )
                 }

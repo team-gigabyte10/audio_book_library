@@ -874,7 +874,8 @@ class UserRepository(
         try {
             val email = appPreferences.userEmail.value.trim().lowercase()
             if (email.isBlank()) return@withContext Result.failure(Exception("অনুগ্রহ করে প্রথমে লগইন করুন"))
-            if (amount < 100.0) return@withContext Result.failure(Exception("সর্বনিম্ন উত্তোলনের পরিমাণ ৳ ১০০.০০"))
+            val minWithdrawal = appPreferences.pricingConfig.value.minWithdrawalAmount
+            if (amount < minWithdrawal) return@withContext Result.failure(Exception("সর্বনিম্ন উত্তোলনের পরিমাণ ৳ ${String.format("%.2f", minWithdrawal)}"))
 
             val userRef = firestore.collection("users").document(email)
             val userSnap = userRef.get().await()
@@ -1656,7 +1657,7 @@ class UserRepository(
                         playStoreAppUrl = snapshot.getString("playStoreAppUrl") ?: AppPricingConfig.DEFAULT_PLAY_STORE_URL,
                         minRequiredVersionCode = snapshot.getLong("minRequiredVersionCode")?.toInt() ?: 1,
                         latestVersionCode = snapshot.getLong("latestVersionCode")?.toInt() ?: 1,
-                        latestVersionName = snapshot.getString("latestVersionName") ?: "1.5",
+                        latestVersionName = snapshot.getString("latestVersionName") ?: com.gigabyte.bookstore.BuildConfig.VERSION_NAME,
                         isForceUpdateRequired = snapshot.getBoolean("isForceUpdateRequired") ?: snapshot.getBoolean("forceUpdate") ?: false,
                         updateTitle = snapshot.getString("updateTitle") ?: AppPricingConfig.DEFAULT_UPDATE_TITLE,
                         updateMessage = snapshot.getString("updateMessage") ?: AppPricingConfig.DEFAULT_UPDATE_MESSAGE,
@@ -1708,7 +1709,7 @@ class UserRepository(
                     playStoreAppUrl = doc.getString("playStoreAppUrl") ?: AppPricingConfig.DEFAULT_PLAY_STORE_URL,
                     minRequiredVersionCode = doc.getLong("minRequiredVersionCode")?.toInt() ?: 1,
                     latestVersionCode = doc.getLong("latestVersionCode")?.toInt() ?: 1,
-                    latestVersionName = doc.getString("latestVersionName") ?: "1.5",
+                    latestVersionName = doc.getString("latestVersionName") ?: com.gigabyte.bookstore.BuildConfig.VERSION_NAME,
                     isForceUpdateRequired = doc.getBoolean("isForceUpdateRequired") ?: doc.getBoolean("forceUpdate") ?: false,
                     updateTitle = doc.getString("updateTitle") ?: AppPricingConfig.DEFAULT_UPDATE_TITLE,
                     updateMessage = doc.getString("updateMessage") ?: AppPricingConfig.DEFAULT_UPDATE_MESSAGE,

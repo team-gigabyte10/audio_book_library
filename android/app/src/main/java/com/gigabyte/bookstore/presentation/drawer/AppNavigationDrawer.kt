@@ -535,7 +535,7 @@ fun AppDrawerContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "AudioBook Studio v1.2",
+                            text = "AudioBook Studio v${com.gigabyte.bookstore.BuildConfig.VERSION_NAME}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary

@@ -75,11 +75,11 @@ enum class TranslatorLanguage(
         key = "arabic",
         titleBn = "আরবি",
         nativeName = "العربية",
-        flag = "🕌",
+        flag = "🇸🇦",
         speechLang = SpeechLang.AR,
         sttLocaleTag = "ar-SA",
         isoCode = "ar",
-        itemIdPrefix = "qr-",
+        itemIdPrefix = "ar-",
         isRtl = true,
         accentHex = 0xFF1B5E20
     ),
