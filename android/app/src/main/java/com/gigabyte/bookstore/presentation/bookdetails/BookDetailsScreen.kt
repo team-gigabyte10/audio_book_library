@@ -582,28 +582,31 @@ fun BookDetailsScreen(
             onWatchAdClick = {
                 if (activity != null) {
                     isLoadingRewardAd = true
+                    var rewardEarnedForBook = false
                     FacebookRewardAdManager.getInstance(context).showAd(
                         activity = activity,
                         onRewardEarned = {
-                            isLoadingRewardAd = false
-                            showUnlockDialog = false
+                            rewardEarnedForBook = true
                             viewModel.unlockBookFor24Hours()
                             Toast.makeText(context, "🎉 অভিনন্দন! বইটি পরবর্তী ${rewardHours} ঘণ্টার জন্য আনলক হয়েছে!", Toast.LENGTH_LONG).show()
-                            viewModel.openFullBook(
-                                onSuccess = { fullBookId ->
-                                    onOpenFullBook(fullBookId)
-                                },
-                                onError = { errMsg ->
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(errMsg)
-                                    }
-                                }
-                            )
                         },
                         onClosed = {
                             isLoadingRewardAd = false
+                            if (rewardEarnedForBook) {
+                                showUnlockDialog = false
+                                viewModel.openFullBook(
+                                    onSuccess = { fullBookId ->
+                                        onOpenFullBook(fullBookId)
+                                    },
+                                    onError = { errMsg ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(errMsg)
+                                        }
+                                    }
+                                )
+                            }
                         },
-                        onError = { errorMsg ->
+                        onError = { _ ->
                             isLoadingRewardAd = false
                             showUnlockDialog = false
                             Toast.makeText(context, "বিজ্ঞাপন লোড হতে পারেনি। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করুন অথবা বান্ডেল কিনুন।", Toast.LENGTH_LONG).show()

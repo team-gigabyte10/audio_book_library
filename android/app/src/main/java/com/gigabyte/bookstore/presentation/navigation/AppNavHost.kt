@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -81,6 +82,16 @@ fun AppNavHost(
     navController: NavHostController = rememberNavController()
 ) {
     val application = LocalContext.current.applicationContext as Application
+    val lastBackPopMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
+    val safePopBackStack: () -> Unit = {
+        val now = System.currentTimeMillis()
+        val prev = lastBackPopMs.get()
+        if (now - prev >= 350L && navController.previousBackStackEntry != null) {
+            if (lastBackPopMs.compareAndSet(prev, now)) {
+                navController.popBackStack()
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -332,7 +343,7 @@ fun AppNavHost(
             )
             BookDetailsScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onPlayChapter = { chapterIdx ->
                     navController.navigate(Screen.Player.createRoute(bookId, chapterIdx))
                 },
@@ -380,7 +391,7 @@ fun AppNavHost(
             )
             PlayerScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenReader = { bId, cIdx ->
                     navController.navigate(Screen.TextReader.createRoute(bId, cIdx))
                 }
@@ -405,7 +416,7 @@ fun AppNavHost(
             )
             TextReaderScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenPlayer = {
                     navController.navigate(Screen.Player.createRoute(bookId, viewModel.currentChapterIndex.value))
                 }
@@ -419,7 +430,7 @@ fun AppNavHost(
             })
             SettingsScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onAccountDeleted = {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(navController.graph.id) { inclusive = true }
@@ -448,7 +459,7 @@ fun AppNavHost(
             )
             SearchScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenBook = { bId ->
                     navController.navigate(Screen.BookDetails.createRoute(bId))
                 },
@@ -479,7 +490,7 @@ fun AppNavHost(
             val packageId = backStackEntry.arguments?.getString("packageId")
             PaymentScreen(
                 initialPackageId = packageId,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToReferral = {
                     navController.navigate(Screen.ReferAndEarn.route) { launchSingleTop = true }
                 },
@@ -491,7 +502,7 @@ fun AppNavHost(
         // 7. Payment Approval Screen
         composable(Screen.PaymentApproval.route) {
             PaymentApprovalScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = safePopBackStack
             )
         }
 
@@ -503,14 +514,14 @@ fun AppNavHost(
             val bId = backStackEntry.arguments?.getString("bookId") ?: ""
             PdfViewerScreen(
                 bookId = bId,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
         // 9. Unified Referral & Wallet Screen
         composable(Screen.Referral.route) {
             ReferAndEarnScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute()) }
             )
         }
@@ -518,7 +529,7 @@ fun AppNavHost(
         // 9.1 Refer & Earn Screen (Consolidated with Wallet)
         composable(Screen.ReferAndEarn.route) {
             ReferAndEarnScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute()) }
             )
         }
@@ -541,7 +552,7 @@ fun AppNavHost(
             BookCategoriesScreen(
                 viewModel = catViewModel,
                 initialBundleId = bundleId,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToBook = { bookId ->
                     navController.navigate(Screen.BookDetails.createRoute(bookId))
                 },
@@ -583,7 +594,7 @@ fun AppNavHost(
             LearnHomeScreen(
                 viewModel = learnViewModel,
                 language = lang,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenCourse = { course -> navController.navigate(Screen.CourseSyllabus.createRoute(course)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
                 onOpenKanaChart = { navController.navigate(Screen.JapaneseKanaChart.route) },
@@ -601,7 +612,7 @@ fun AppNavHost(
             })
             JapaneseKanaChartScreen(
                 viewModel = kanaViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -618,7 +629,7 @@ fun AppNavHost(
             )
             AlphabetChartScreen(
                 viewModel = alphabetViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -635,7 +646,7 @@ fun AppNavHost(
             )
             NumbersChartScreen(
                 viewModel = numbersViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -652,7 +663,7 @@ fun AppNavHost(
             )
             CalendarChartScreen(
                 viewModel = calendarViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -667,7 +678,7 @@ fun AppNavHost(
             )
             VocabVaultScreen(
                 viewModel = vocabViewModel,
-                onBack = { navController.popBackStack() }
+                onBack = safePopBackStack
             )
         }
 
@@ -685,10 +696,8 @@ fun AppNavHost(
             )
             LiveTranslatorScreen(
                 viewModel = translatorViewModel,
-                onBackClick = { navController.popBackStack() },
-                onExploreCourses = {
-                    navController.popBackStack()
-                }
+                onBackClick = safePopBackStack,
+                onExploreCourses = safePopBackStack
             )
         }
 
@@ -718,7 +727,7 @@ fun AppNavHost(
             CourseSyllabusScreen(
                 viewModel = learnViewModel,
                 courseType = course,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenPart = { partId -> navController.navigate(Screen.LearnPart.createRoute(partId)) },
                 onOpenLesson = { lessonId -> navController.navigate(Screen.LearnLesson.createRoute(lessonId)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
@@ -739,7 +748,7 @@ fun AppNavHost(
             val asset = backStackEntry.arguments?.getString("asset") ?: "Intro.md"
             CourseIntroScreen(
                 assetFileName = asset,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -754,7 +763,7 @@ fun AppNavHost(
             )
             PartLessonsScreen(
                 viewModel = partViewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenLesson = { lessonId -> navController.navigate(Screen.LearnLesson.createRoute(lessonId)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
                 onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute("mega_bundle")) },
@@ -774,7 +783,7 @@ fun AppNavHost(
             )
             LessonScreen(
                 viewModel = lessonViewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenQuiz = { navController.navigate(Screen.LearnQuiz.createRoute(lessonId)) },
                 onOpenTranslator = { navController.navigate(Screen.LiveTranslator.createRoute(TranslatorLanguage.fromKey(lessonId).key)) }
             )
@@ -790,7 +799,7 @@ fun AppNavHost(
             )
             QuizScreen(
                 viewModel = quizViewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onRetry = {
                     // A fresh back-stack entry gives a fresh quiz.
                     navController.navigate(Screen.LearnQuiz.createRoute(lessonId)) {
@@ -812,7 +821,7 @@ fun AppNavHost(
             })
             LastReadScreen(
                 viewModel = lastReadViewModel,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = safePopBackStack,
                 onOpenPlayer = { bookId, chapterIndex ->
                     navController.navigate(Screen.Player.createRoute(bookId, chapterIndex))
                 },
@@ -841,7 +850,7 @@ fun AppNavHost(
             })
             HashirGolpoScreen(
                 viewModel = hashirGolpoViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -852,7 +861,7 @@ fun AppNavHost(
             })
             MotivationalStoryScreen(
                 viewModel = motivationalStoryViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
 
@@ -863,7 +872,7 @@ fun AppNavHost(
             })
             CommunicationSkillScreen(
                 viewModel = communicationSkillViewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = safePopBackStack
             )
         }
     }

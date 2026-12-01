@@ -2,6 +2,8 @@ package com.gigabyte.bookstore.data.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.google.android.gms.ads.AdError
@@ -28,7 +30,11 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
     private var interstitialAd: InterstitialAd? = null
     private var metaInterstitialAd: com.facebook.ads.InterstitialAd? = null
     private var isLoading = false
+    private var isShowingAd = false
     private var lastShownTime: Long = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingMetaOnAdClosed: (() -> Unit)? = null
+    private var pendingMetaOnAdShown: (() -> Unit)? = null
 
     // Minimum cooldown between full-screen interstitials (5 minutes = 300,000 ms)
     private val MIN_COOLDOWN_MS = 300_000L
@@ -76,19 +82,47 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             val fbListener = object : com.facebook.ads.InterstitialAdListener {
                 override fun onInterstitialDisplayed(ad: com.facebook.ads.Ad?) {
                     Log.d(TAG, "Meta Direct Interstitial shown.")
+                    isShowingAd = true
+                    AdConfig.markFullScreenAdShown()
+                    lastShownTime = System.currentTimeMillis()
+                    actionCounter = 0
+                    val shownCb = pendingMetaOnAdShown
+                    pendingMetaOnAdShown = null
+                    if (shownCb != null) {
+                        mainHandler.post { shownCb() }
+                    }
                 }
 
                 override fun onInterstitialDismissed(ad: com.facebook.ads.Ad?) {
                     Log.d(TAG, "Meta Direct Interstitial dismissed.")
                     metaInterstitialAd = null
+                    isShowingAd = false
+                    AdConfig.markFullScreenAdDismissed()
                     lastShownTime = System.currentTimeMillis()
                     actionCounter = 0
+                    val closedCb = pendingMetaOnAdClosed
+                    pendingMetaOnAdClosed = null
+                    pendingMetaOnAdShown = null
+                    if (closedCb != null) {
+                        mainHandler.post { closedCb() }
+                    }
                     preloadAd()
                 }
 
                 override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
                     Log.w(TAG, "Meta Direct Interstitial preload failed: ${error?.errorMessage} (code: ${error?.errorCode})")
                     metaInterstitialAd = null
+                    val wasShowing = isShowingAd
+                    isShowingAd = false
+                    if (wasShowing) {
+                        AdConfig.markFullScreenAdDismissed()
+                    }
+                    val closedCb = pendingMetaOnAdClosed
+                    pendingMetaOnAdClosed = null
+                    pendingMetaOnAdShown = null
+                    if (closedCb != null) {
+                        mainHandler.post { closedCb() }
+                    }
                 }
 
                 override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
@@ -131,6 +165,26 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
         onAdShown: () -> Unit = {},
         onAdClosed: () -> Unit
     ) {
+        // Safety 0: Prevent concurrent ad displays or double-triggering while an ad is already active
+        if (isShowingAd) {
+            if (!AdConfig.isFullScreenAdCurrentlyActive()) {
+                isShowingAd = false
+            } else {
+                Log.d(TAG, "Interstitial skipped: This interstitial is already showing.")
+                return
+            }
+        }
+        if (AdConfig.isFullScreenAdCurrentlyActive()) {
+            Log.d(TAG, "Interstitial skipped: Another full-screen ad is currently active.")
+            onAdClosed()
+            return
+        }
+
+        if (activity.isFinishing || activity.isDestroyed) {
+            onAdClosed()
+            return
+        }
+
         // Safety 1: Global switch
         if (!AdConfig.isAdsEnabled) {
             onAdClosed()
@@ -190,14 +244,19 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             if (fbAd != null && fbAd.isAdLoaded) {
                 Log.d(TAG, "Showing preloaded Meta Direct Interstitial (Fallback active)!")
                 try {
-                    lastShownTime = System.currentTimeMillis()
-                    actionCounter = 0
-                    onAdShown()
+                    isShowingAd = true
+                    AdConfig.markFullScreenAdShown()
+                    pendingMetaOnAdShown = onAdShown
+                    pendingMetaOnAdClosed = onAdClosed
                     fbAd.show()
-                    onAdClosed()
                     return
                 } catch (e: Exception) {
                     Log.e(TAG, "Exception showing Meta direct interstitial", e)
+                    isShowingAd = false
+                    AdConfig.markFullScreenAdDismissed()
+                    pendingMetaOnAdShown = null
+                    pendingMetaOnAdClosed = null
+                    metaInterstitialAd = null
                 }
             }
 
@@ -208,20 +267,26 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
         }
 
         // Show the ad
+        isShowingAd = true
+        AdConfig.markFullScreenAdShown()
         currentAd.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "Smart Interstitial dismissed.")
                 interstitialAd = null
+                isShowingAd = false
+                AdConfig.markFullScreenAdDismissed()
                 lastShownTime = System.currentTimeMillis()
                 actionCounter = 0
-                onAdClosed()
+                mainHandler.post { onAdClosed() }
                 preloadAd()
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 Log.w(TAG, "Smart Interstitial failed to show: ${adError.message}")
                 interstitialAd = null
-                onAdClosed()
+                isShowingAd = false
+                AdConfig.markFullScreenAdDismissed()
+                mainHandler.post { onAdClosed() }
                 preloadAd()
             }
 
@@ -229,11 +294,20 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
                 Log.d(TAG, "Smart Interstitial shown on screen.")
                 lastShownTime = System.currentTimeMillis()
                 actionCounter = 0
-                onAdShown()
+                mainHandler.post { onAdShown() }
             }
         }
 
-        currentAd.show(activity)
+        try {
+            currentAd.show(activity)
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception showing AdMob interstitial", e)
+            interstitialAd = null
+            isShowingAd = false
+            AdConfig.markFullScreenAdDismissed()
+            mainHandler.post { onAdClosed() }
+            preloadAd()
+        }
     }
 
     companion object {

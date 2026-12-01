@@ -81,6 +81,43 @@ object AdConfig {
     var isAdsEnabled: Boolean = true
 
     /**
+     * Tracks active full-screen ad state (Interstitial / Rewarded / App Open)
+     * to prevent overlapping ads and stop AppOpenAdManager from hijacking Activity focus
+     * when returning from a full-screen AdActivity.
+     */
+    @Volatile
+    var isFullScreenAdShowing: Boolean = false
+
+    @Volatile
+    var fullScreenAdShownAtMs: Long = 0L
+
+    @Volatile
+    var lastFullScreenAdDismissedAtMs: Long = 0L
+
+    fun markFullScreenAdShown() {
+        isFullScreenAdShowing = true
+        fullScreenAdShownAtMs = System.currentTimeMillis()
+    }
+
+    fun markFullScreenAdDismissed() {
+        isFullScreenAdShowing = false
+        lastFullScreenAdDismissedAtMs = System.currentTimeMillis()
+    }
+
+    fun isFullScreenAdCurrentlyActive(maxStaleMs: Long = 90_000L): Boolean {
+        if (!isFullScreenAdShowing) return false
+        if (System.currentTimeMillis() - fullScreenAdShownAtMs > maxStaleMs) {
+            isFullScreenAdShowing = false
+            return false
+        }
+        return true
+    }
+
+    fun wasFullScreenAdRecentlyDismissed(gracePeriodMs: Long = 15_000L): Boolean {
+        return isFullScreenAdCurrentlyActive() || (System.currentTimeMillis() - lastFullScreenAdDismissedAtMs < gracePeriodMs)
+    }
+
+    /**
      * Returns false for sacred learning content (Holy Quran & Tajweed recitation).
      * Quran learning is 100% ad-free and free for all users.
      * Arabic language and spoken course allows ads (e.g., rewarded ads to unlock lessons) like other language courses.

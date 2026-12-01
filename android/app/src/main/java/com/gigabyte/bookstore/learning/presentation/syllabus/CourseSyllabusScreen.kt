@@ -643,19 +643,22 @@ fun CourseSyllabusScreen(
                 val partId = lockedPart.id
                 if (activity != null && isAdAllowed) {
                     isLoadingRewardAd = true
+                    var rewardEarnedForPart = false
                     FacebookRewardAdManager.getInstance(context).showAd(
                         activity = activity,
                         onRewardEarned = {
-                            isLoadingRewardAd = false
-                            selectedLockedPart = null
+                            rewardEarnedForPart = true
                             appPrefs?.unlockCourseModuleFor24Hours(partId)
                             Toast.makeText(context, "🎉 অভিনন্দন! মডিউলটি পরবর্তী ২৪ ঘণ্টার জন্য আনলক হয়েছে!", Toast.LENGTH_LONG).show()
-                            onOpenPart(partId)
                         },
                         onClosed = {
                             isLoadingRewardAd = false
+                            if (rewardEarnedForPart) {
+                                selectedLockedPart = null
+                                onOpenPart(partId)
+                            }
                         },
-                        onError = { errorMsg ->
+                        onError = { _ ->
                             isLoadingRewardAd = false
                             selectedLockedPart = null
                             Toast.makeText(context, "বিজ্ঞাপন লোড হতে পারেনি। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করুন অথবা কোর্স কিনুন।", Toast.LENGTH_LONG).show()

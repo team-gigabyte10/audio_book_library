@@ -2,6 +2,8 @@ package com.gigabyte.bookstore.data.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
@@ -23,6 +25,8 @@ class FacebookRewardAdManager(private val context: Context) {
     private var metaRewardedVideoAd: com.facebook.ads.RewardedVideoAd? = null
     private var isAdLoaded = false
     private var isAdLoading = false
+    private var isShowingAd = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var activeOnRewardEarned: (() -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
@@ -44,19 +48,29 @@ class FacebookRewardAdManager(private val context: Context) {
     private fun dispatchRewardEarned() {
         val callback = activeOnRewardEarned
         activeOnRewardEarned = null
-        callback?.invoke()
+        if (callback != null) {
+            mainHandler.post { callback() }
+        }
     }
 
     private fun dispatchClosed() {
+        isShowingAd = false
+        AdConfig.markFullScreenAdDismissed()
         val callback = activeOnClosed
         clearCallbacks()
-        callback?.invoke()
+        if (callback != null) {
+            mainHandler.post { callback() }
+        }
     }
 
     private fun dispatchError(errorMsg: String) {
+        isShowingAd = false
+        AdConfig.markFullScreenAdDismissed()
         val callback = activeOnError
         clearCallbacks()
-        callback?.invoke(errorMsg)
+        if (callback != null) {
+            mainHandler.post { callback(errorMsg) }
+        }
     }
 
     /**
@@ -138,6 +152,8 @@ class FacebookRewardAdManager(private val context: Context) {
         val cachedFb = metaRewardedVideoAd
         if (cachedFb != null && cachedFb.isAdLoaded) {
             Log.d(TAG, "Showing preloaded Meta Direct Rewarded Ad...")
+            isShowingAd = true
+            AdConfig.markFullScreenAdShown()
             try {
                 cachedFb.show(cachedFb.buildShowAdConfig().build())
             } catch (e: Exception) {
@@ -162,6 +178,8 @@ class FacebookRewardAdManager(private val context: Context) {
                 isAdLoading = false
                 isAdLoaded = true
                 Log.d(TAG, "Meta Direct Rewarded Ad loaded, showing now!")
+                isShowingAd = true
+                AdConfig.markFullScreenAdShown()
                 try {
                     fbAd.show(fbAd.buildShowAdConfig().build())
                 } catch (e: Exception) {
@@ -205,12 +223,32 @@ class FacebookRewardAdManager(private val context: Context) {
         onClosed: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ) {
+        if (isShowingAd) {
+            if (!AdConfig.isFullScreenAdCurrentlyActive()) {
+                isShowingAd = false
+            } else {
+                Log.d(TAG, "Rewarded ad request ignored: rewarded ad is already showing.")
+                return
+            }
+        }
+        if (AdConfig.isFullScreenAdCurrentlyActive()) {
+            Log.d(TAG, "Rewarded ad request ignored: another full-screen ad is active.")
+            onError?.invoke("অন্য একটি বিজ্ঞাপন চলছে")
+            return
+        }
+        if (activity.isFinishing || activity.isDestroyed) {
+            onError?.invoke("অ্যাক্টিভিটি প্রস্তুত নয়")
+            return
+        }
+
         this.activeOnRewardEarned = onRewardEarned
         this.activeOnClosed = onClosed
         this.activeOnError = onError
 
         val ad = admobRewardedAd
         if (ad != null && isAdLoaded) {
+            isShowingAd = true
+            AdConfig.markFullScreenAdShown()
             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                 override fun onAdShowedFullScreenContent() {
                     Log.d(TAG, "Ad showed full screen content.")
@@ -275,10 +313,14 @@ class FacebookRewardAdManager(private val context: Context) {
                         }
 
                         try {
+                            isShowingAd = true
+                            AdConfig.markFullScreenAdShown()
                             freshAd.show(activity) {
                                 dispatchRewardEarned()
                             }
                         } catch (e: Exception) {
+                            isShowingAd = false
+                            AdConfig.markFullScreenAdDismissed()
                             showMetaDirectRewardedAd(activity)
                         }
                     }

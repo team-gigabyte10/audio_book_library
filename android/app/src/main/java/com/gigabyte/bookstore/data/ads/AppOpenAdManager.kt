@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import com.gigabyte.bookstore.BanglaAudiobookApp
+import com.gigabyte.bookstore.MainActivity
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -34,6 +35,10 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
 
     // Do NOT show jarring ads on cold start app launch
     private var coldStartAdAttempted = true
+
+    // Track genuine app background -> foreground transitions (ignoring AdActivity transitions)
+    private var startedActivityCount = 0
+    private var wasInBackground = false
 
     init {
         app.registerActivityLifecycleCallbacks(this)
@@ -96,7 +101,14 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
         activity: Activity,
         onShowAdCompleteListener: () -> Unit = {}
     ) {
-        if (isShowingAd) {
+        if (isShowingAd || activity !is MainActivity || activity.isFinishing || activity.isDestroyed) {
+            onShowAdCompleteListener()
+            return
+        }
+
+        // Safety 0: Never interrupt or fire right after a Rewarded / Interstitial full-screen ad
+        if (AdConfig.wasFullScreenAdRecentlyDismissed()) {
+            Log.d(TAG, "Skipping App Open Ad: Full-screen ad is active or was recently dismissed.")
             onShowAdCompleteListener()
             return
         }
@@ -109,6 +121,7 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
 
         // Safety 2: Check if user is a paid member
         val isPaid = app.appPreferences.let {
+            it.hasAnyCoursePurchased() ||
             it.isBundleUnlocked("audiobook_bundle") ||
             it.isBundleUnlocked("mega_bundle") ||
             it.isAdmin.value ||
@@ -150,12 +163,14 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
 
         coldStartAdAttempted = true
         isShowingAd = true
+        AdConfig.markFullScreenAdShown()
 
         appOpenAd?.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "App Open Ad dismissed.")
                 appOpenAd = null
                 isShowingAd = false
+                AdConfig.markFullScreenAdDismissed()
                 lastShownTime = System.currentTimeMillis()
                 onShowAdCompleteListener()
                 preloadAd(activity)
@@ -165,6 +180,7 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
                 Log.w(TAG, "App Open Ad failed to show: ${adError.message}")
                 appOpenAd = null
                 isShowingAd = false
+                AdConfig.markFullScreenAdDismissed()
                 onShowAdCompleteListener()
                 preloadAd(activity)
             }
@@ -182,21 +198,36 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
 
     override fun onActivityStarted(activity: Activity) {
+        val returningFromBackground = startedActivityCount == 0 && wasInBackground
+        startedActivityCount++
+
+        // Ignore third-party AdActivity / AudienceNetworkActivity lifecycle transitions
+        if (activity !is MainActivity) return
         currentActivity = activity
-        // Attempt to show on cold start or when returning from long background
-        val now = System.currentTimeMillis()
-        if (!coldStartAdAttempted || (now - lastShownTime > COOLDOWN_MS)) {
-            showAdIfAvailable(activity)
+
+        if (returningFromBackground) {
+            wasInBackground = false
+            val now = System.currentTimeMillis()
+            if (!AdConfig.wasFullScreenAdRecentlyDismissed() && (now - lastShownTime > COOLDOWN_MS)) {
+                showAdIfAvailable(activity)
+            }
         }
     }
 
     override fun onActivityResumed(activity: Activity) {
-        currentActivity = activity
+        if (activity is MainActivity) {
+            currentActivity = activity
+        }
     }
 
     override fun onActivityPaused(activity: Activity) {}
 
-    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivityStopped(activity: Activity) {
+        startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+        if (startedActivityCount == 0 && !AdConfig.isFullScreenAdShowing) {
+            wasInBackground = true
+        }
+    }
 
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 
