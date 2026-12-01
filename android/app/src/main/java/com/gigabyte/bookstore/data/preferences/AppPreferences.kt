@@ -478,7 +478,7 @@ class AppPreferences(context: Context) {
     val liveTranslateAllowAds: StateFlow<Boolean> = _liveTranslateAllowAds.asStateFlow()
 
     private val _liveTranslateInterstitialFreq = MutableStateFlow(
-        prefs.getInt(KEY_LIVE_TRANSLATE_INTERSTITIAL_FREQ, 3)
+        prefs.getInt(KEY_LIVE_TRANSLATE_INTERSTITIAL_FREQ, 5)
     )
     val liveTranslateInterstitialFreq: StateFlow<Int> = _liveTranslateInterstitialFreq.asStateFlow()
 

@@ -12,7 +12,7 @@ data class LiveTranslatePolicy(
     val accessMode: String = MODE_TRIAL_AND_PAID,
     val trialDays: Int = 3,
     val allowAdsDuringTrial: Boolean = true,
-    val interstitialFrequency: Int = 3,
+    val interstitialFrequency: Int = 5,
     val updatedAt: String = "",
     val updatedBy: String = ""
 ) {

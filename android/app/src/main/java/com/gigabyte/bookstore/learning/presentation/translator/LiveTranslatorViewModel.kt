@@ -17,6 +17,7 @@ import com.gigabyte.bookstore.learning.domain.translator.TranslationResult
 import com.gigabyte.bookstore.learning.domain.translator.TranslationSourceTier
 import com.gigabyte.bookstore.learning.domain.translator.TranslatorDirection
 import com.gigabyte.bookstore.learning.domain.translator.TranslatorLanguage
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ data class LiveTranslatorUiState(
     val direction: TranslatorDirection = TranslatorDirection.BN_TO_TARGET,
     val inputText: String = "",
     val isTranslating: Boolean = false,
+    val isSpeaking: Boolean = false,
     val result: TranslationResult? = null,
     val errorMessage: String? = null,
     val autoSpeak: Boolean = true,
@@ -38,6 +40,7 @@ data class LiveTranslatorUiState(
     val isTrialActive: Boolean = true,
     val isAccessible: Boolean = true,
     val shouldShowAds: Boolean = true,
+    val interstitialFrequency: Int = 5,
     val trialRemainingDays: Long = 3,
     val trialRemainingHours: Long = 0,
     val translationCount: Int = 0,
@@ -79,6 +82,7 @@ class LiveTranslatorViewModel(
                 isTrialActive = app.appPreferences.isLiveTranslateTrialActive(),
                 isAccessible = app.appPreferences.isLiveSpokenAccessible(),
                 shouldShowAds = app.appPreferences.shouldShowLiveTranslateAds(),
+                interstitialFrequency = app.appPreferences.liveTranslateInterstitialFreq.value.coerceAtLeast(5),
                 trialRemainingDays = remDays,
                 trialRemainingHours = remHours
             )
@@ -86,18 +90,25 @@ class LiveTranslatorViewModel(
 
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
-                app.appPreferences.unlockedBundles,
-                app.appPreferences.userStatus,
-                app.appPreferences.isAdmin,
-                app.appPreferences.liveTranslateAccessMode,
-                app.appPreferences.liveTranslateTrialDays
-            ) { _, _, _, _, _ ->
+                kotlinx.coroutines.flow.combine(
+                    app.appPreferences.unlockedBundles,
+                    app.appPreferences.userStatus,
+                    app.appPreferences.isAdmin
+                ) { _, _, _ -> Unit },
+                kotlinx.coroutines.flow.combine(
+                    app.appPreferences.liveTranslateAccessMode,
+                    app.appPreferences.liveTranslateTrialDays,
+                    app.appPreferences.liveTranslateAllowAds,
+                    app.appPreferences.liveTranslateInterstitialFreq
+                ) { _, _, _, _ -> Unit }
+            ) { _, _ ->
                 val (d, h) = app.appPreferences.getLiveTranslateTrialRemainingTime()
                 TrialStateData(
                     isUnlocked = app.appPreferences.isLiveSpokenUnlocked(),
                     isTrialActive = app.appPreferences.isLiveTranslateTrialActive(),
                     isAccessible = app.appPreferences.isLiveSpokenAccessible(),
                     shouldShowAds = app.appPreferences.shouldShowLiveTranslateAds(),
+                    interstitialFrequency = app.appPreferences.liveTranslateInterstitialFreq.value.coerceAtLeast(5),
                     remDays = d,
                     remHours = h
                 )
@@ -108,6 +119,7 @@ class LiveTranslatorViewModel(
                         isTrialActive = data.isTrialActive,
                         isAccessible = data.isAccessible,
                         shouldShowAds = data.shouldShowAds,
+                        interstitialFrequency = data.interstitialFrequency,
                         trialRemainingDays = data.remDays,
                         trialRemainingHours = data.remHours
                     )
@@ -121,6 +133,7 @@ class LiveTranslatorViewModel(
         val isTrialActive: Boolean,
         val isAccessible: Boolean,
         val shouldShowAds: Boolean,
+        val interstitialFrequency: Int,
         val remDays: Long,
         val remHours: Long
     )
@@ -177,6 +190,9 @@ class LiveTranslatorViewModel(
             return
         }
 
+        speakJob?.cancel()
+        speakJob = null
+        _uiState.update { it.copy(isSpeaking = false) }
         engine.stop()
         if (app.player.playbackState.value.isPlaying) app.player.pause()
 
@@ -240,16 +256,18 @@ class LiveTranslatorViewModel(
                     com.gigabyte.bookstore.data.ads.SmartInterstitialAdManager.getInstance(app.applicationContext).recordAction()
                 }
 
+                val willAutoSpeak = _uiState.value.autoSpeak && res.targetText.isNotBlank()
                 _uiState.update {
                     it.copy(
                         isTranslating = false,
+                        isSpeaking = willAutoSpeak,
                         result = res,
                         errorMessage = null,
                         history = updatedHistory,
                         translationCount = nextCount
                     )
                 }
-                if (_uiState.value.autoSpeak) {
+                if (willAutoSpeak) {
                     speakResult(slow = false)
                 }
             }.onFailure { err ->
@@ -289,21 +307,34 @@ class LiveTranslatorViewModel(
     }
 
     private fun speakText(text: String, lang: SpeechLang, rate: Float, preferMale: Boolean) {
-        if (text.isBlank()) return
-        speakJob?.cancel()
-        speakJob = viewModelScope.launch {
-            engine.stop()
-            engine.speakStep(
-                PlaybackStep.Speak(
-                    text = text,
-                    lang = lang,
-                    rate = rate,
-                    itemIndex = 0,
-                    phase = PlaybackStep.Phase.LADDER,
-                    preferMale = preferMale
-                )
-            )
+        if (text.isBlank()) {
+            _uiState.update { it.copy(isSpeaking = false) }
+            return
         }
+        speakJob?.cancel()
+        _uiState.update { it.copy(isSpeaking = true) }
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                engine.stop()
+                engine.speakStep(
+                    PlaybackStep.Speak(
+                        text = text,
+                        lang = lang,
+                        rate = rate,
+                        itemIndex = 0,
+                        phase = PlaybackStep.Phase.LADDER,
+                        preferMale = preferMale
+                    )
+                )
+            } finally {
+                if (speakJob === currentJob) {
+                    _uiState.update { it.copy(isSpeaking = false) }
+                }
+            }
+        }
+        speakJob = currentJob
+        currentJob.start()
     }
 
     fun toggleAutoSpeak() {

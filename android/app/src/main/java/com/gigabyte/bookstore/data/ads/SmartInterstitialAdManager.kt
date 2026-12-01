@@ -30,8 +30,8 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
     private var isLoading = false
     private var lastShownTime: Long = 0L
 
-    // Minimum cooldown between full-screen interstitials (3.5 minutes = 210,000 ms)
-    private val MIN_COOLDOWN_MS = 210_000L
+    // Minimum cooldown between full-screen interstitials (5 minutes = 300,000 ms)
+    private val MIN_COOLDOWN_MS = 300_000L
 
     // Tracks natural user milestones (e.g. stories closed, quizzes taken)
     private var actionCounter = 0
@@ -127,6 +127,8 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
     fun showInterstitialIfReady(
         activity: Activity,
         forceIgnoreCounter: Boolean = false,
+        minCooldownMs: Long = MIN_COOLDOWN_MS,
+        onAdShown: () -> Unit = {},
         onAdClosed: () -> Unit
     ) {
         // Safety 1: Global switch
@@ -139,6 +141,7 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
         val app = activity.applicationContext as? BanglaAudiobookApp
         val appPrefs = app?.appPreferences
         val isPaid = appPrefs?.let {
+            it.hasAnyCoursePurchased() ||
             it.isBundleUnlocked("audiobook_bundle") ||
             it.isBundleUnlocked("mega_bundle") ||
             it.isAdmin.value ||
@@ -150,10 +153,11 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             return
         }
 
-        // Safety 3: Cooldown check (3.5 minutes = 210,000 ms)
+        // Safety 3: Cooldown check (default 5 minutes = 300,000 ms)
         val now = System.currentTimeMillis()
-        if (now - lastShownTime < MIN_COOLDOWN_MS) {
-            Log.d(TAG, "Interstitial skipped: In cooldown period (${(MIN_COOLDOWN_MS - (now - lastShownTime)) / 1000}s remaining).")
+        val effectiveCooldownMs = minCooldownMs.coerceAtLeast(MIN_COOLDOWN_MS)
+        if (now - lastShownTime < effectiveCooldownMs) {
+            Log.d(TAG, "Interstitial skipped: In cooldown period (${(effectiveCooldownMs - (now - lastShownTime)) / 1000}s remaining).")
             onAdClosed()
             preloadAd()
             return
@@ -179,13 +183,16 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             return
         }
 
-        // Safety 5: Check if ad is cached and ready
+        // Safety 6: Check if ad is cached and ready
         val currentAd = interstitialAd
         if (currentAd == null) {
             val fbAd = metaInterstitialAd
             if (fbAd != null && fbAd.isAdLoaded) {
                 Log.d(TAG, "Showing preloaded Meta Direct Interstitial (Fallback active)!")
                 try {
+                    lastShownTime = System.currentTimeMillis()
+                    actionCounter = 0
+                    onAdShown()
                     fbAd.show()
                     onAdClosed()
                     return
@@ -220,6 +227,9 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
 
             override fun onAdShowedFullScreenContent() {
                 Log.d(TAG, "Smart Interstitial shown on screen.")
+                lastShownTime = System.currentTimeMillis()
+                actionCounter = 0
+                onAdShown()
             }
         }
 

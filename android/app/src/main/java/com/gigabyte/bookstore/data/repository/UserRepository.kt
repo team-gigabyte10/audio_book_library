@@ -1759,7 +1759,7 @@ class UserRepository(
                     val mode = snapshot.getString("accessMode") ?: LiveTranslatePolicy.MODE_TRIAL_AND_PAID
                     val days = snapshot.getLong("trialDays")?.toInt() ?: 3
                     val allowAds = snapshot.getBoolean("allowAdsDuringTrial") ?: true
-                    val freq = snapshot.getLong("interstitialFrequency")?.toInt() ?: 3
+                    val freq = snapshot.getLong("interstitialFrequency")?.toInt() ?: 5
                     val policy = LiveTranslatePolicy(
                         accessMode = mode,
                         trialDays = days,
@@ -1791,7 +1791,7 @@ class UserRepository(
                 val mode = doc.getString("accessMode") ?: LiveTranslatePolicy.MODE_TRIAL_AND_PAID
                 val days = doc.getLong("trialDays")?.toInt() ?: 3
                 val allowAds = doc.getBoolean("allowAdsDuringTrial") ?: true
-                val freq = doc.getLong("interstitialFrequency")?.toInt() ?: 3
+                val freq = doc.getLong("interstitialFrequency")?.toInt() ?: 5
                 val policy = LiveTranslatePolicy(
                     accessMode = mode,
                     trialDays = days,
@@ -1817,7 +1817,7 @@ class UserRepository(
         accessMode: String,
         trialDays: Int,
         allowAdsDuringTrial: Boolean,
-        interstitialFrequency: Int = 3,
+        interstitialFrequency: Int = 5,
         adminEmail: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {

@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -98,7 +97,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.data.ads.AdConfig
-import com.gigabyte.bookstore.data.ads.FacebookRewardAdManager
 import com.gigabyte.bookstore.data.ads.SmartInterstitialAdManager
 import com.gigabyte.bookstore.presentation.components.FacebookBannerAd
 import com.gigabyte.bookstore.learning.domain.translator.BanglaPronunciationEngine
@@ -132,41 +130,38 @@ fun LiveTranslatorScreen(
     val context = LocalContext.current
     val accent = Color(uiState.selectedLanguage.accentHex)
     val activity = context as? Activity
-    var hasHandledExitAd by remember { mutableStateOf(false) }
+    val sessionStartTimeMs = remember { System.currentTimeMillis() }
+    var hasShownSessionInterstitial by remember { mutableStateOf(false) }
 
-    // Preload Ads when entering screen
-    LaunchedEffect(Unit) {
-        FacebookRewardAdManager.getInstance(context).preloadAd()
-        SmartInterstitialAdManager.getInstance(context).preloadAd()
+    // Preload Smart Interstitial Ad only when ads are enabled for this user
+    LaunchedEffect(uiState.shouldShowAds) {
+        if (uiState.shouldShowAds) {
+            SmartInterstitialAdManager.getInstance(context).preloadAd()
+        }
     }
 
-    // Trigger Smart Interstitial Ad after every 3 translations for trial/unpaid users
-    LaunchedEffect(uiState.translationCount) {
-        if (uiState.translationCount > 0 && uiState.translationCount % 3 == 0 && uiState.shouldShowAds && activity != null) {
+    // Trigger at most 1 Smart Interstitial per session after >= 5 translations AND >= 5 minutes,
+    // and never while pronunciation audio is actively playing.
+    LaunchedEffect(uiState.translationCount, uiState.isSpeaking, uiState.shouldShowAds) {
+        val requiredTranslations = uiState.interstitialFrequency.coerceAtLeast(5)
+        val minIntervalMs = 5 * 60 * 1000L
+        val elapsedSessionMs = System.currentTimeMillis() - sessionStartTimeMs
+        if (
+            !hasShownSessionInterstitial &&
+            uiState.shouldShowAds &&
+            !uiState.isSpeaking &&
+            uiState.translationCount >= requiredTranslations &&
+            elapsedSessionMs >= minIntervalMs &&
+            activity != null
+        ) {
             SmartInterstitialAdManager.getInstance(context).showInterstitialIfReady(
                 activity = activity,
                 forceIgnoreCounter = true,
+                minCooldownMs = minIntervalMs,
+                onAdShown = { hasShownSessionInterstitial = true },
                 onAdClosed = {}
             )
         }
-    }
-
-    val handleBackWithVideoAd: () -> Unit = {
-        if (!uiState.isLiveSpokenUnlocked && !hasHandledExitAd && activity != null) {
-            hasHandledExitAd = true
-            FacebookRewardAdManager.getInstance(context).showAd(
-                activity = activity,
-                onRewardEarned = { onBackClick() },
-                onClosed = { onBackClick() },
-                onError = { onBackClick() }
-            )
-        } else {
-            onBackClick()
-        }
-    }
-
-    BackHandler(enabled = true) {
-        handleBackWithVideoAd()
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -245,7 +240,7 @@ fun LiveTranslatorScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = handleBackWithVideoAd) {
+                    IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান", tint = Color.White)
                     }
                 },
