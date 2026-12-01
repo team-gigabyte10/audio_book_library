@@ -64,4 +64,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            val app = application as? BanglaAudiobookApp
+            app?.player?.stopAndClose()
+            app?.ttsManager?.stop()
+        }
+    }
+
+    override fun onDestroy() {
+        if (!isChangingConfigurations) {
+            val app = application as? BanglaAudiobookApp
+            app?.player?.stopAndClose()
+            app?.ttsManager?.stop()
+        }
+        super.onDestroy()
+    }
 }

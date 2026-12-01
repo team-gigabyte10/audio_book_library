@@ -77,6 +77,7 @@ import com.gigabyte.bookstore.presentation.components.AppBackground
 import com.gigabyte.bookstore.presentation.components.AudioWaveAnimation
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +117,15 @@ fun PlayerScreen(
 
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var isSwitchingToReader by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!isSwitchingToReader) {
+                viewModel.closePlayer()
+            }
+        }
+    }
 
 
     Scaffold(
@@ -142,7 +152,10 @@ fun PlayerScreen(
                 },
                 navigationIcon = {
                     IconButton(
-                        onClick = onBackClick,
+                        onClick = {
+                            viewModel.closePlayer()
+                            onBackClick()
+                        },
                         modifier = Modifier.testTag("player_back_button")
                     ) {
                         Icon(
@@ -180,6 +193,7 @@ fun PlayerScreen(
                     // Open Reader Screen
                     IconButton(
                         onClick = {
+                            isSwitchingToReader = true
                             onOpenReader(playbackState.bookId, playbackState.chapterIndex)
                         },
                         modifier = Modifier.testTag("player_open_reader_button")

@@ -208,4 +208,11 @@ class TextReaderViewModel(
             preferences.setReaderFontSize(current - 2)
         }
     }
+
+    override fun onCleared() {
+        if (player.playbackState.value.bookId == bookId) {
+            player.stopAndClose()
+        }
+        super.onCleared()
+    }
 }

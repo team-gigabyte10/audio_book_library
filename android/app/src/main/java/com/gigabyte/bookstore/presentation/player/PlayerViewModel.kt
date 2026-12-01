@@ -99,5 +99,12 @@ class PlayerViewModel(
         player.stopAndClose()
     }
 
+    override fun onCleared() {
+        if (player.playbackState.value.bookId == bookId) {
+            player.stopAndClose()
+        }
+        super.onCleared()
+    }
+
     fun getCurrentChunks(): List<ChunkInfo> = player.getCurrentChunks()
 }

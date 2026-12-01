@@ -71,17 +71,23 @@ class AudiobookForegroundService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         val app = application as? BanglaAudiobookApp
-        val isPlaying = app?.player?.playbackState?.value?.isPlaying ?: false
-        if (!isPlaying) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
+        app?.player?.stopAndClose()
+        app?.ttsManager?.stop()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        val app = application as? BanglaAudiobookApp
+        app?.ttsManager?.stop()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     private fun buildNotification(title: String, chapter: String, isPlaying: Boolean): Notification {

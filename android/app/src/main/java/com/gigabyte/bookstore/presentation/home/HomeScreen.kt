@@ -857,6 +857,7 @@ fun HomeScreen(
         ExitConfirmationDialog(
             onConfirmExit = {
                 showExitDialog = false
+                viewModel.player.stopAndClose()
                 (context as? Activity)?.finish()
             },
             onDismiss = {

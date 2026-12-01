@@ -391,6 +391,7 @@ class AudiobookPlayer(
     }
 
     override fun onChunkStarted(utteranceId: String, chunkIndex: Int) {
+        if (currentBook == null || !_playbackState.value.isPlaying) return
         val chunk = currentChunks.getOrNull(chunkIndex)
         _playbackState.value = _playbackState.value.copy(
             isPlaying = true,
@@ -400,7 +401,7 @@ class AudiobookPlayer(
     }
 
     override fun onChunkCompleted(utteranceId: String, chunkIndex: Int) {
-        if (!_playbackState.value.isPlaying) return
+        if (currentBook == null || !_playbackState.value.isPlaying) return
 
         if (chunkIndex + 1 < currentChunks.size) {
             // Speak next chunk in current chapter
@@ -489,10 +490,8 @@ class AudiobookPlayer(
 
     fun stopService() {
         try {
-            val intent = Intent(context, AudiobookForegroundService::class.java).apply {
-                action = AudiobookForegroundService.ACTION_STOP
-            }
-            context.startService(intent)
+            val intent = Intent(context, AudiobookForegroundService::class.java)
+            context.stopService(intent)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -503,8 +502,7 @@ class AudiobookPlayer(
      * stops foreground notification service, and resets playback state.
      */
     fun stopAndClose() {
-        ttsManager.stop()
-        stopService()
+        saveCurrentPosition()
         sleepTimerJob?.cancel()
         sleepTimerOption = SleepTimerOption.OFF
         if (currentBook != null) {
@@ -512,6 +510,8 @@ class AudiobookPlayer(
         }
         currentBook = null
         _playbackState.value = PlaybackState()
+        ttsManager.stop()
+        stopService()
     }
 
     fun getCurrentChunks(): List<ChunkInfo> = currentChunks
