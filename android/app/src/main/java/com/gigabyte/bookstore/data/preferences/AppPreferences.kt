@@ -270,14 +270,14 @@ class AppPreferences(context: Context) {
             val cleanPart = partId.trim().lowercase()
             return when {
                 cleanCourse.startsWith("qr") || cleanCourse.contains("quran") || cleanPart.startsWith("qr") || cleanPart.contains("quran") -> "quran_course"
-                cleanCourse.startsWith("bd") || cleanCourse.startsWith("regional") || cleanPart.startsWith("bd") || cleanPart.startsWith("regional") -> "regional_course"
-                cleanCourse.startsWith("jp") || cleanPart.startsWith("jp") -> "japanese_course"
-                cleanCourse.startsWith("zh") || cleanPart.startsWith("zh") -> "chinese_course"
-                cleanCourse.startsWith("de") || cleanPart.startsWith("de") -> "german_course"
-                cleanCourse.startsWith("ar") || cleanPart.startsWith("ar") -> "arabic_course"
-                cleanCourse.startsWith("ko") || cleanPart.startsWith("ko") -> "korean_course"
-                cleanCourse.startsWith("ur") || cleanPart.startsWith("ur") -> "urdu_course"
-                cleanCourse.startsWith("hi") || cleanPart.startsWith("hi") -> "hindi_course"
+                cleanCourse.startsWith("bd") || cleanCourse.startsWith("regional") || cleanCourse.contains("regional") || cleanPart.startsWith("bd") || cleanPart.startsWith("regional") -> "regional_course"
+                cleanCourse.startsWith("jp") || cleanCourse.startsWith("ja") || cleanCourse.contains("japan") || cleanPart.startsWith("jp") || cleanPart.startsWith("ja") -> "japanese_course"
+                cleanCourse.startsWith("zh") || cleanCourse.startsWith("cn") || cleanCourse.contains("chin") || cleanCourse.contains("mandarin") || cleanPart.startsWith("zh") || cleanPart.startsWith("cn") -> "chinese_course"
+                cleanCourse.startsWith("de") || cleanCourse.contains("german") || cleanCourse.contains("deutsch") || cleanPart.startsWith("de") -> "german_course"
+                cleanCourse.startsWith("ar") || cleanCourse.contains("arab") || cleanPart.startsWith("ar") -> "arabic_course"
+                cleanCourse.startsWith("ko") || cleanCourse.contains("korea") || cleanPart.startsWith("ko") -> "korean_course"
+                cleanCourse.startsWith("ur") || cleanCourse.contains("urdu") || cleanPart.startsWith("ur") -> "urdu_course"
+                cleanCourse.startsWith("hi") || cleanCourse.contains("hindi") || cleanPart.startsWith("hi") -> "hindi_course"
                 cleanCourse == "audiobook" || cleanCourse == "audiobook_bundle" || cleanPart.startsWith("audiobook") -> "audiobook_bundle"
                 else -> "english_course"
             }
@@ -859,11 +859,18 @@ class AppPreferences(context: Context) {
             .putBoolean(KEY_IS_GUEST_MODE, true)
             .remove(KEY_USER_NAME)
             .remove(KEY_USER_EMAIL)
+            .remove(KEY_USER_INSTITUTE)
+            .remove(KEY_USER_ADDRESS)
+            .remove(KEY_USER_PHONE)
+            .remove(KEY_DEVICE_ID)
+            .remove(KEY_CREATED_AT)
+            .remove(KEY_LAST_LOGIN_AT)
             .remove(KEY_USER_STATUS)
             .remove(KEY_USER_BALANCE)
             .remove(KEY_REFERRAL_CODE)
             .remove(KEY_REFERRED_BY)
             .remove(KEY_UNLOCKED_BUNDLES)
+            .remove(KEY_BOOKMARKED_BOOKS)
             .remove(KEY_IS_ADMIN)
             .remove(KEY_WALLET_PIN)
             .apply()
@@ -872,10 +879,15 @@ class AppPreferences(context: Context) {
         _isGuestMode.value = true
         _userName.value = ""
         _userEmail.value = ""
+        _userInstitute.value = ""
+        _userAddress.value = ""
+        _userPhone.value = ""
+        _deviceId.value = ""
         _userStatus.value = "trial"
         _userBalance.value = 0.0
         _referralCode.value = ""
         _unlockedBundles.value = emptySet()
+        _bookmarkedBookIds.value = emptySet()
         _isAdmin.value = false
         _walletPin.value = ""
     }

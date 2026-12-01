@@ -73,6 +73,7 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
             // 2. Verify login & device ID in background with Firestore
             when (val authCheck = userRepository.verifyLoginAndDevice()) {
                 is VerificationResult.DeviceMismatch -> {
+                    appPreferences.clearUserSession()
                     enforceMinimumSplashDuration()
                     _state.value = InitialSyncState.DeviceMismatch(authCheck.expectedDeviceId)
                     return@launch

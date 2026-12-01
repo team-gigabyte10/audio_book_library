@@ -129,6 +129,7 @@ fun HomeScreen(
     onNavigateToHashirGolpo: () -> Unit = {},
     onNavigateToMotivationalStories: () -> Unit = {},
     onNavigateToCommunicationSkills: () -> Unit = {},
+    onNavigateToSettings: (() -> Unit)? = null,
     onLogout: (() -> Unit)? = null,
     onNavigateToLogin: (() -> Unit)? = null,
     onNavigateToRegister: (() -> Unit)? = null,
@@ -282,6 +283,12 @@ fun HomeScreen(
                 onAboutUsClick = {
                     scope.launch { drawerState.close() }
                     showAboutUsDialog = true
+                },
+                onSettingsClick = onNavigateToSettings?.let { openSettings ->
+                    {
+                        scope.launch { drawerState.close() }
+                        openSettings()
+                    }
                 },
                 onHomeClick = {
                     scope.launch { drawerState.close() }

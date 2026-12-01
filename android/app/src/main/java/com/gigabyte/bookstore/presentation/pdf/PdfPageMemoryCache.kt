@@ -18,10 +18,8 @@ class PdfPageMemoryCache(
 
         override fun entryRemoved(evicted: Boolean, key: Int, oldValue: Bitmap, newValue: Bitmap?) {
             super.entryRemoved(evicted, key, oldValue, newValue)
-            // Recycle bitmap only if it was evicted by cache capacity and not replaced by itself
-            if (evicted && oldValue != newValue && !oldValue.isRecycled) {
-                oldValue.recycle()
-            }
+            // Do NOT call oldValue.recycle() here: Compose/RenderThread may still draw the bitmap
+            // until the next frame. Allowing GC to reclaim evicted bitmaps prevents recycled-bitmap crashes.
         }
     }
 

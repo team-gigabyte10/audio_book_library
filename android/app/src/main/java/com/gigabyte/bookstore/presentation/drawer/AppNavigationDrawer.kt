@@ -64,6 +64,7 @@ fun AppDrawerContent(
     onReferAndEarnClick: (() -> Unit)? = null,
     onCommunicationSkillsClick: (() -> Unit)? = null,
     onAboutUsClick: () -> Unit,
+    onSettingsClick: (() -> Unit)? = null,
     onHomeClick: (() -> Unit)? = null,
     onLibraryClick: (() -> Unit)? = null,
     onLogoutClick: (() -> Unit)? = null,
@@ -384,6 +385,22 @@ fun AppDrawerContent(
                     onClick = onLastReadClick
                 )
 
+                if (onLibraryClick != null) {
+                    DrawerMenuItem(
+                        icon = Icons.Default.LibraryBooks,
+                        title = "আমার লাইব্রেরি (Library)",
+                        onClick = onLibraryClick
+                    )
+                }
+
+                if (onCommunicationSkillsClick != null) {
+                    DrawerMenuItem(
+                        icon = Icons.Default.Forum,
+                        title = "কমিউনিকেশন স্কিলস (Communication)",
+                        onClick = onCommunicationSkillsClick
+                    )
+                }
+
                 DrawerMenuItem(
                     icon = Icons.Default.AccountCircle,
                     title = "প্রোফাইল আপডেট (Profile Update)",
@@ -465,6 +482,14 @@ fun AppDrawerContent(
                             onClick = { onManageBookPolicyClick.invoke() }
                         )
                     }
+                }
+
+                if (onSettingsClick != null) {
+                    DrawerMenuItem(
+                        icon = Icons.Default.Settings,
+                        title = "সেটিংস ও অ্যাকাউন্ট (Settings)",
+                        onClick = onSettingsClick
+                    )
                 }
 
                 DrawerMenuItem(

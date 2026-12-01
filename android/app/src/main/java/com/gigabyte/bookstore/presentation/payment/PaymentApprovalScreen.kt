@@ -235,9 +235,11 @@ fun PaymentApprovalScreen(
         requests.filter { it.status.equals("approved", ignoreCase = true) }.sumOf { it.amount }
     }
 
-    // Group requests by normalized Transaction ID to detect duplicates across users
+    // Group requests by normalized Transaction ID to detect duplicates across users (ignore blank legacy IDs)
     val duplicateTrxMap = remember(requests) {
-        requests.groupBy { it.transactionId.trim().replace("\\s+".toRegex(), "").uppercase() }
+        requests
+            .filter { it.transactionId.isNotBlank() }
+            .groupBy { it.transactionId.trim().replace("\\s+".toRegex(), "").uppercase() }
     }
 
     Scaffold(

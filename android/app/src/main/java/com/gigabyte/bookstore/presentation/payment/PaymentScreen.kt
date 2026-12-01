@@ -317,7 +317,7 @@ fun PaymentScreen(
     } else {
         app.appPreferences.isBundleUnlocked(selectedPackage.id)
     }
-    val hasSufficientBalance = userBalance >= selectedPackage.price && userBalance >= 100.0
+    val hasSufficientBalance = selectedPackage.price > 0.0 && userBalance >= selectedPackage.price
 
     var selectedMethod by remember { mutableStateOf("bKash") }
     var transactionId by remember { mutableStateOf("") }
@@ -431,7 +431,7 @@ fun PaymentScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = isLoggedIn && displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && userBalance < 100.0,
+                visible = isLoggedIn && displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && !hasSufficientBalance,
                 enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut()
             ) {
@@ -1380,8 +1380,6 @@ fun PaymentScreen(
                 }
             }
 
-            val isPackageAlreadyUnlocked = app.appPreferences.isBundleUnlocked(selectedPackage.id)
-
             if (isPackageAlreadyUnlocked) {
                 Card(
                     shape = RoundedCornerShape(12.dp),
@@ -1419,8 +1417,8 @@ fun PaymentScreen(
                 }
             }
 
-            // 4. Mobile Banking Purchase Action (Shown only when wallet balance < 100.0)
-            if (displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && userBalance < 100.0) {
+            // 4. Mobile Banking Purchase Action (Shown whenever wallet balance is insufficient for selected package)
+            if (displayedPackages.isNotEmpty() && !isPackageAlreadyUnlocked && !isGiftMode && !hasSufficientBalance) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(

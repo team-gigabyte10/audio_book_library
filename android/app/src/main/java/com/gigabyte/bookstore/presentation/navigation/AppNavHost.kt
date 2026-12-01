@@ -276,6 +276,9 @@ fun AppNavHost(
                 onNavigateToCommunicationSkills = {
                     navController.navigate(Screen.CommunicationSkills.route)
                 },
+                onNavigateToSettings = {
+                    navController.navigate(Screen.Settings.route)
+                },
                 onLogout = { logout(application, navController) },
                 onNavigateToLogin = {
                     navController.navigate(Screen.Login.route)
@@ -719,18 +722,7 @@ fun AppNavHost(
             val learnViewModel: LearnHomeViewModel = viewModel(factory = SimpleViewModelFactory {
                 LearnHomeViewModel(application)
             })
-            val coursePackageId = when (course.lowercase()) {
-                "english" -> "english_course"
-                "japanese" -> "japanese_course"
-                "chinese", "zh" -> "chinese_course"
-                "arabic", "ar" -> "arabic_course"
-                "urdu" -> "urdu_course"
-                "hindi" -> "hindi_course"
-                "german", "de" -> "german_course"
-                "korean", "ko" -> "korean_course"
-                "regional_bangla", "regional" -> "regional_course"
-                else -> null
-            }
+            val coursePackageId = com.gigabyte.bookstore.data.preferences.AppPreferences.getCourseBundleId(courseType = course)
             CourseSyllabusScreen(
                 viewModel = learnViewModel,
                 courseType = course,
@@ -773,7 +765,10 @@ fun AppNavHost(
                 onBackClick = safePopBackStack,
                 onOpenLesson = { lessonId -> navController.navigate(Screen.LearnLesson.createRoute(lessonId)) },
                 onOpenIntro = { asset -> navController.navigate(Screen.LearnIntro.createRoute(asset)) },
-                onNavigateToPayment = { navController.navigate(Screen.Payment.createRoute("mega_bundle")) },
+                onNavigateToPayment = {
+                    val partPackageId = com.gigabyte.bookstore.data.preferences.AppPreferences.getCourseBundleId(partId = partId)
+                    navController.navigate(Screen.Payment.createRoute(partPackageId))
+                },
                 onNavigateToLogin = { navController.navigate(Screen.Login.route) },
                 onNavigateToRegister = { navController.navigate(Screen.Register.route) }
             )

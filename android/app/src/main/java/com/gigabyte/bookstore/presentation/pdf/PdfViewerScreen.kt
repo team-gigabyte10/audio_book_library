@@ -106,6 +106,8 @@ fun PdfViewerScreen(
     var pdfRenderer by remember { mutableStateOf<PdfRenderer?>(null) }
     var pageCount by remember { mutableStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val rendererLock = remember { Any() }
+    var isRendererClosed by remember { mutableStateOf(false) }
 
     // Initialize PdfRenderer
     LaunchedEffect(pdfFile) {
@@ -113,17 +115,31 @@ fun PdfViewerScreen(
             errorMessage = "ডিভাইসে পিডিএফ ফাইলটি পাওয়া যায়নি।"
             return@LaunchedEffect
         }
-        withContext(Dispatchers.IO) {
+        val initResult = withContext(Dispatchers.IO) {
+            var openedFd: ParcelFileDescriptor? = null
             try {
-                val fd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(fd)
-                fileDescriptor = fd
-                pdfRenderer = renderer
-                pageCount = renderer.pageCount
+                openedFd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = PdfRenderer(openedFd)
+                Result.success(Pair(openedFd, renderer))
             } catch (e: Exception) {
+                runCatching { openedFd?.close() }
                 e.printStackTrace()
-                errorMessage = "পিডিএফ ওপেন করতে সমস্যা হয়েছে: ${e.localizedMessage ?: "ফাইলটি ক্ষতিগ্রস্ত"}"
+                Result.failure(e)
             }
+        }
+        initResult.onSuccess { (fd, renderer) ->
+            synchronized(rendererLock) {
+                if (isRendererClosed) {
+                    runCatching { renderer.close() }
+                    runCatching { fd.close() }
+                } else {
+                    fileDescriptor = fd
+                    pdfRenderer = renderer
+                    pageCount = renderer.pageCount
+                }
+            }
+        }.onFailure { e ->
+            errorMessage = "পিডিএফ ওপেন করতে সমস্যা হয়েছে: ${e.localizedMessage ?: "ফাইলটি ক্ষতিগ্রস্ত"}"
         }
     }
 
@@ -154,8 +170,13 @@ fun PdfViewerScreen(
                     preferences.setPdfLastReadPage(cleanBookId, currentIdx)
                 }
                 pageCache.clear()
-                pdfRenderer?.close()
-                fileDescriptor?.close()
+                synchronized(rendererLock) {
+                    isRendererClosed = true
+                    runCatching { pdfRenderer?.close() }
+                    runCatching { fileDescriptor?.close() }
+                    pdfRenderer = null
+                    fileDescriptor = null
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -257,7 +278,7 @@ fun PdfViewerScreen(
                     }
                 }
                 else -> {
-                    val renderer = pdfRenderer!!
+                    val renderer = pdfRenderer ?: return@Box
 
                     Box(
                         modifier = Modifier
@@ -309,6 +330,8 @@ fun PdfViewerScreen(
                             items(pageCount, key = { it }) { pageIndex ->
                                 PdfPageItem(
                                     renderer = renderer,
+                                    rendererLock = rendererLock,
+                                    isRendererClosed = { isRendererClosed },
                                     pageIndex = pageIndex,
                                     pageCache = pageCache
                                 )
@@ -349,6 +372,8 @@ fun PdfViewerScreen(
 @Composable
 private fun PdfPageItem(
     renderer: PdfRenderer,
+    rendererLock: Any,
+    isRendererClosed: () -> Boolean,
     pageIndex: Int,
     pageCache: PdfPageMemoryCache
 ) {
@@ -369,35 +394,38 @@ private fun PdfPageItem(
         }
 
         isRendering = true
-        withContext(Dispatchers.IO) {
+        val renderResult = withContext(Dispatchers.IO) {
             try {
-                synchronized(renderer) {
-                    val page = renderer.openPage(pageIndex)
-                    val ratio = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.2f, 5.0f)
-                    pageAspectRatio = ratio
-                    pageCache.setAspectRatio(pageIndex, ratio)
+                synchronized(rendererLock) {
+                    if (isRendererClosed()) return@withContext null
+                    renderer.openPage(pageIndex).use { page ->
+                        val ratio = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.2f, 5.0f)
+                        pageCache.setAspectRatio(pageIndex, ratio)
 
-                    // Render matching screen resolution with RGB_565 for 50% lower memory usage
-                    val displayMetrics = context.resources.displayMetrics
-                    val renderWidth = (displayMetrics.widthPixels * 1.2f).toInt().coerceAtLeast(page.width)
-                    val renderHeight = (renderWidth / ratio).toInt()
+                        // Render matching screen resolution with RGB_565 for 50% lower memory usage
+                        val displayMetrics = context.resources.displayMetrics
+                        val renderWidth = (displayMetrics.widthPixels * 1.2f).toInt().coerceAtLeast(page.width)
+                        val renderHeight = (renderWidth / ratio).toInt().coerceAtLeast(1)
 
-                    val bmp = Bitmap.createBitmap(renderWidth, renderHeight, Bitmap.Config.RGB_565)
-                    val canvas = Canvas(bmp)
-                    canvas.drawColor(AndroidColor.WHITE)
+                        val bmp = Bitmap.createBitmap(renderWidth, renderHeight, Bitmap.Config.RGB_565)
+                        val canvas = Canvas(bmp)
+                        canvas.drawColor(AndroidColor.WHITE)
 
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
-
-                    pageCache.put(pageIndex, bmp)
-                    bitmap = bmp
-                    isRendering = false
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        pageCache.put(pageIndex, bmp)
+                        Pair(ratio, bmp)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-                isRendering = false
+                null
             }
         }
+        if (renderResult != null) {
+            pageAspectRatio = renderResult.first
+            bitmap = renderResult.second
+        }
+        isRendering = false
     }
 
     Box(

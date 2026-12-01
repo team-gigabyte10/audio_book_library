@@ -128,8 +128,8 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
                 val category = args[3] as String
                 val query = args[4] as String
 
-                val targetBundle = bundleId ?: "audiobook_bundle"
-                val isUnlocked = app.appPreferences.isBundleUnlocked(targetBundle)
+                val isUnlocked = app.appPreferences.isBundleUnlocked("audiobook_bundle") ||
+                    (bundleId != null && app.appPreferences.isBundleUnlocked(bundleId))
                 val groups = computeCategoryGroups(allBooks, bundles, bundleId, query)
 
                 BookCategoriesUiState(

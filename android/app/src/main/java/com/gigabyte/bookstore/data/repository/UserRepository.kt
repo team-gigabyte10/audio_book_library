@@ -412,8 +412,7 @@ class UserRepository(
             Result.success(Unit)
         } catch (e: Exception) {
             e.printStackTrace()
-            appPreferences.clearUserSession()
-            Result.success(Unit)
+            Result.failure(e)
         }
     }
 
@@ -498,8 +497,12 @@ class UserRepository(
                 val id = doc.id
                 val email = doc.getString("email") ?: ""
                 val deviceId = doc.getString("deviceId") ?: ""
-                val method = doc.getString("method") ?: ""
-                val transactionId = doc.getString("transactionId") ?: ""
+                val method = doc.getString("method")?.takeIf { it.isNotBlank() }
+                    ?: doc.getString("paymentMethod")
+                    ?: ""
+                val transactionId = doc.getString("transactionId")?.takeIf { it.isNotBlank() }
+                    ?: doc.getString("trxId")
+                    ?: ""
                 val amount = doc.getDouble("amount") ?: 0.0
                 val submittedAt = doc.getString("submittedAt") ?: ""
                 val status = doc.getString("status") ?: "pending"
@@ -954,13 +957,16 @@ class UserRepository(
                 )
             ).await()
 
-            // Record as auto-approved wallet payment
+            // Record as auto-approved wallet payment (canonical + legacy keys)
+            val walletTrxId = "WALLET-" + System.currentTimeMillis()
             val paymentData = hashMapOf(
                 "email" to email,
                 "name" to (userSnap.getString("name") ?: appPreferences.userName.value),
                 "phone" to (userSnap.getString("phone") ?: ""),
+                "method" to "WalletBalance",
+                "transactionId" to walletTrxId,
                 "paymentMethod" to "WalletBalance",
-                "trxId" to "WALLET-" + System.currentTimeMillis(),
+                "trxId" to walletTrxId,
                 "packageType" to packageType,
                 "amount" to amount,
                 "status" to "approved",
@@ -1193,15 +1199,18 @@ class UserRepository(
                 transaction.update(recipientRef, recipientUpdates)
             }.await()
 
-            // Record transaction in payment_requests
+            // Record transaction in payment_requests (canonical + legacy keys)
+            val giftTrxId = "GIFT-" + System.currentTimeMillis()
             val paymentData = hashMapOf(
                 "email" to buyerEmail,
                 "name" to appPreferences.userName.value,
                 "phone" to (appPreferences.userPhone.value),
                 "recipientEmail" to targetEmail,
                 "recipientName" to recipientName,
+                "method" to "WalletGift",
+                "transactionId" to giftTrxId,
                 "paymentMethod" to "WalletGift",
-                "trxId" to "GIFT-" + System.currentTimeMillis(),
+                "trxId" to giftTrxId,
                 "packageType" to packageType,
                 "amount" to amount,
                 "status" to "approved",
