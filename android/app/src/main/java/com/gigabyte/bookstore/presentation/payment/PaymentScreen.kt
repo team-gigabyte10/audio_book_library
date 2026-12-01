@@ -468,6 +468,8 @@ fun PaymentScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -566,6 +568,8 @@ fun PaymentScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1764,7 +1768,10 @@ fun PaymentScreen(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
                             text = "আপনার অর্জিত ব্যালেন্সের শতভাগ সুরক্ষায় একটি ৪-সংখ্যার গোপন পিন সেট করুন। অন্য কেউ ফোন হাতে পেলেও এই পিন ছাড়া কোনো ব্যালেন্স খরচ করতে পারবে না।",
                             fontSize = 12.sp,
@@ -1858,7 +1865,10 @@ fun PaymentScreen(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
                             text = "প্যাকেজ: ${selectedPackage.title}\nমূল্য: ৳${selectedPackage.price.toInt()}\nপ্রাপক: ${recipientValidation?.name ?: recipientEmail}\nইমেইল: ${recipientValidation?.email ?: recipientEmail}",
                             fontSize = 13.sp,
@@ -1986,7 +1996,10 @@ fun PaymentScreen(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
                             text = "আপনার অ্যাকাউন্টে রেজিস্টার করা ফোন নম্বর দিয়ে পিন রিসেট করুন।",
                             fontSize = 13.sp,

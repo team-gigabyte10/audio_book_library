@@ -98,7 +98,13 @@ fun RegisterScreen(
             )
         }
     ) { paddingValues ->
-        AppBackground(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+        AppBackground(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .consumeWindowInsets(paddingValues)
+                .imePadding()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

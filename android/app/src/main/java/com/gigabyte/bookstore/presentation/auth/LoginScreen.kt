@@ -81,7 +81,13 @@ fun LoginScreen(
             )
         }
     ) { paddingValues ->
-        AppBackground(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+        AppBackground(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .consumeWindowInsets(paddingValues)
+                .imePadding()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -805,7 +811,10 @@ fun LoginScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         text = "আপনার রেজিস্টার করা ফোন নম্বরটি লিখুন। আমরা অ্যাকাউন্টের সাথে যুক্ত ইমেইলটি খুঁজে দেব।",
                         fontSize = 13.sp,

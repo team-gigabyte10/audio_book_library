@@ -85,6 +85,7 @@ fun ProfileUpdateDialog(
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .imePadding()
                 .padding(vertical = 16.dp)
                 .border(
                     width = 1.dp,
