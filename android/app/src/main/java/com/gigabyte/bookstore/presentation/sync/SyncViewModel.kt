@@ -60,15 +60,13 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
             splashStartTime = System.currentTimeMillis()
             _state.value = InitialSyncState.CheckingAuth
 
-            // 1. Check if user is logged in locally
+            // 1. Check if user is logged in locally — guests enter Home directly without login
             if (!appPreferences.isLoggedIn.value) {
-                if (appPreferences.isGuestMode.value) {
-                    enforceMinimumSplashDuration()
-                    _state.value = InitialSyncState.Ready
-                    return@launch
+                if (!appPreferences.isGuestMode.value) {
+                    appPreferences.setGuestMode(true)
                 }
                 enforceMinimumSplashDuration()
-                _state.value = InitialSyncState.NeedRegistration
+                _state.value = InitialSyncState.Ready
                 return@launch
             }
 
@@ -81,8 +79,9 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is VerificationResult.UserNotFound -> {
                     appPreferences.clearUserSession()
+                    appPreferences.setGuestMode(true)
                     enforceMinimumSplashDuration()
-                    _state.value = InitialSyncState.NeedRegistration
+                    _state.value = InitialSyncState.Ready
                     return@launch
                 }
                 is VerificationResult.Success -> {

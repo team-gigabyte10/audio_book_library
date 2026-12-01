@@ -288,7 +288,9 @@ class AppPreferences(context: Context) {
     private val _isLoggedIn = MutableStateFlow(prefs.getBoolean(KEY_IS_LOGGED_IN, false))
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
-    private val _isGuestMode = MutableStateFlow(prefs.getBoolean(KEY_IS_GUEST_MODE, false))
+    private val _isGuestMode = MutableStateFlow(
+        prefs.getBoolean(KEY_IS_GUEST_MODE, !prefs.getBoolean(KEY_IS_LOGGED_IN, false))
+    )
     val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
 
     fun setGuestMode(enabled: Boolean) {
@@ -854,7 +856,7 @@ class AppPreferences(context: Context) {
     fun clearUserSession() {
         prefs.edit()
             .putBoolean(KEY_IS_LOGGED_IN, false)
-            .putBoolean(KEY_IS_GUEST_MODE, false)
+            .putBoolean(KEY_IS_GUEST_MODE, true)
             .remove(KEY_USER_NAME)
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_STATUS)
@@ -867,7 +869,7 @@ class AppPreferences(context: Context) {
             .apply()
 
         _isLoggedIn.value = false
-        _isGuestMode.value = false
+        _isGuestMode.value = true
         _userName.value = ""
         _userEmail.value = ""
         _userStatus.value = "trial"

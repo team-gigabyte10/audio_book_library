@@ -139,7 +139,7 @@ fun AppNavHost(
             )
         }
 
-        // 0.1 Login Screen (shown when logged out)
+        // 0.1 Login Screen (opened on demand from Drawer or Auth Prompt)
         composable(Screen.Login.route) {
             LoginScreen(
                 onLoginSuccess = {
@@ -151,16 +151,19 @@ fun AppNavHost(
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route) { launchSingleTop = true }
                 },
-                onExploreAsGuest = {
-                    (application as BanglaAudiobookApp).appPreferences.setGuestMode(true)
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
+                onBackClick = {
+                    if (navController.previousBackStackEntry != null) {
+                        safePopBackStack()
+                    } else {
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(Screen.Login.route) { inclusive = true }
+                        }
                     }
                 }
             )
         }
 
-        // 0.2 First-time Registration Screen
+        // 0.2 Registration Screen (opened on demand from Login, Drawer, or Auth Prompt)
         composable(Screen.Register.route) {
             RegisterScreen(
                 onRegistrationSuccess = {
@@ -175,10 +178,13 @@ fun AppNavHost(
                         }
                     }
                 },
-                onExploreAsGuest = {
-                    (application as BanglaAudiobookApp).appPreferences.setGuestMode(true)
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Register.route) { inclusive = true }
+                onBackClick = {
+                    if (navController.previousBackStackEntry != null) {
+                        safePopBackStack()
+                    } else {
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(Screen.Register.route) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -432,7 +438,8 @@ fun AppNavHost(
                 viewModel = viewModel,
                 onBackClick = safePopBackStack,
                 onAccountDeleted = {
-                    navController.navigate(Screen.Login.route) {
+                    (application as BanglaAudiobookApp).appPreferences.setGuestMode(true)
+                    navController.navigate(Screen.Home.route) {
                         popUpTo(navController.graph.id) { inclusive = true }
                     }
                 }
@@ -879,12 +886,13 @@ fun AppNavHost(
 }
 
 
-/** Stops playback, clears the local session and shows Login with an empty back stack. */
+/** Stops playback, clears the local session and returns directly to Home in Guest mode. */
 private fun logout(application: Application, navController: NavHostController) {
     val app = application as BanglaAudiobookApp
     app.player.stopAndClose()
     app.preferences.clearUserSession()
-    navController.navigate(Screen.Login.route) {
+    app.preferences.setGuestMode(true)
+    navController.navigate(Screen.Home.route) {
         popUpTo(navController.graph.id) { inclusive = true }
     }
 }
