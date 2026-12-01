@@ -136,20 +136,11 @@ class BanglaAudiobookApp : Application() {
             android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to pricing config", e)
         }
 
-        // Initialize Google Mobile Ads (AdMob) with Meta Bidding Mediation
+        // Initialize Meta Audience Network SDK BEFORE Google Mobile Ads so AdMob Bidding Mediation
+        // immediately receives ready bid tokens from Meta on the very first ad request.
         try {
-            com.google.android.gms.ads.MobileAds.initialize(this) { status ->
-                android.util.Log.d("BanglaAudiobookApp", "MobileAds initialized: ${status.adapterStatusMap.keys}")
-                // Preload App Open and Smart Interstitial Ads once SDK is initialized
-                appOpenAdManager.preloadAd(this)
-                SmartInterstitialAdManager.getInstance(this).preloadAd()
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("BanglaAudiobookApp", "Failed to initialize MobileAds SDK", e)
-        }
-
-        // Initialize Meta Audience Network (Facebook Ads)
-        try {
+            com.facebook.ads.AdSettings.setDataProcessingOptions(arrayOf())
+            com.facebook.ads.AdSettings.setMediationService("ADMOB")
             if (BuildConfig.DEBUG && com.gigabyte.bookstore.data.ads.AdConfig.isTestMode) {
                 com.facebook.ads.AdSettings.setTestMode(true)
             } else {
@@ -157,11 +148,29 @@ class BanglaAudiobookApp : Application() {
             }
             com.facebook.ads.AudienceNetworkAds.buildInitSettings(this)
                 .withInitListener { result ->
-                    android.util.Log.d("BanglaAudiobookApp", "Audience Network SDK initialized: isSuccess=${result.isSuccess}, message=${result.message}")
+                    android.util.Log.d(
+                        "BanglaAudiobookApp",
+                        "Audience Network SDK initialized: isSuccess=${result.isSuccess}, message=${result.message}"
+                    )
                 }
                 .initialize()
         } catch (e: Exception) {
             android.util.Log.e("BanglaAudiobookApp", "Failed to initialize Audience Network SDK", e)
+        }
+
+        // Initialize Google Mobile Ads (AdMob) with Meta Bidding Mediation
+        try {
+            com.google.android.gms.ads.MobileAds.initialize(this) { status ->
+                val adapterSummary = status.adapterStatusMap.entries.joinToString { (name, s) ->
+                    "$name=${s.initializationState}(${s.description})"
+                }
+                android.util.Log.d("BanglaAudiobookApp", "MobileAds initialized: $adapterSummary")
+                // Preload App Open and Smart Interstitial Ads once SDK + adapters are initialized
+                appOpenAdManager.preloadAd(this)
+                SmartInterstitialAdManager.getInstance(this).preloadAd()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("BanglaAudiobookApp", "Failed to initialize MobileAds SDK", e)
         }
     }
 

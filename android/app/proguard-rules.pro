@@ -71,11 +71,15 @@
 -dontwarn com.google.firebase.**
 
 # ------------------------------------------------------------------------------
-# 6. Meta Audience Network (Facebook Ads)
+# 6. Meta Audience Network (Facebook Ads) & AdMob Mediation Adapter
 # ------------------------------------------------------------------------------
 -keep class com.facebook.ads.** { *; }
+-keep class com.google.ads.mediation.facebook.** { *; }
+-keep class com.google.ads.mediation.** { *; }
+-keep class com.google.android.gms.ads.mediation.** { *; }
 -dontwarn com.facebook.ads.**
 -dontwarn com.facebook.infer.annotation.**
+-dontwarn com.google.ads.mediation.facebook.**
 
 # ------------------------------------------------------------------------------
 # 7. QR Code Scanner / ZXing

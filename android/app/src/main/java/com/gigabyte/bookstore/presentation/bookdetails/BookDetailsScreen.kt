@@ -139,10 +139,13 @@ fun BookDetailsScreen(
     var showPaidOnlyPdfDialog by remember { mutableStateOf(false) }
     var isLoadingRewardAd by remember { mutableStateOf(false) }
 
-    val isCategoryFree = remember(book) {
+    val cachedBooks by viewModel.cachedBooks.collectAsStateWithLifecycle()
+    val categoryFreeBookIds by viewModel.categoryFreeBookIds.collectAsStateWithLifecycle()
+
+    val isCategoryFree = remember(book, cachedBooks, categoryFreeBookIds) {
         viewModel.isCategoryFreeBook()
     }
-    val isBookUnlocked = remember(userStatus, unlockedBundles, unlockedModuleUpdates, allowRewardAdUnlock, book) {
+    val isBookUnlocked = remember(userStatus, unlockedBundles, unlockedModuleUpdates, allowRewardAdUnlock, book, isCategoryFree) {
         viewModel.isBookUnlockedForReading()
     }
     val isPdfUnlocked = remember(userStatus, unlockedBundles, unlockedModuleUpdates) {

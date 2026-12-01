@@ -81,21 +81,14 @@ fun FacebookBannerAd(
     } else {
         placementId
     }
-    val metaFallbackSize = if (adSize == AdSize.BANNER || adSize.height <= 60) {
-        com.facebook.ads.AdSize.BANNER_HEIGHT_50
-    } else {
-        com.facebook.ads.AdSize.RECTANGLE_HEIGHT_250
-    }
 
     var isAdLoaded by remember { mutableStateOf(false) }
     var isAdFailed by remember { mutableStateOf(false) }
     var currentAdView by remember { mutableStateOf<AdView?>(null) }
-    var currentFbAdView by remember { mutableStateOf<com.facebook.ads.AdView?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
             currentAdView?.destroy()
-            currentFbAdView?.destroy()
         }
     }
 
@@ -128,44 +121,18 @@ fun FacebookBannerAd(
                                 adUnitId = effectiveAdUnitId
                                 adListener = object : AdListener() {
                                     override fun onAdLoaded() {
-                                        Log.d(TAG, "AdMob + Meta Banner loaded successfully: $effectiveAdUnitId")
+                                        val adapter = responseInfo?.mediationAdapterClassName ?: "AdMob"
+                                        Log.d(TAG, "Banner loaded via $adapter: $effectiveAdUnitId")
                                         isAdLoaded = true
                                         isAdFailed = false
                                     }
 
                                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                                        Log.w(TAG, "AdMob Banner failed: ${loadAdError.message} (code: ${loadAdError.code}). Trying direct Meta Audience Network fallback...")
-                                        try {
-                                            frameLayout.removeAllViews()
-                                            val fbAdView = com.facebook.ads.AdView(
-                                                context,
-                                                AdConfig.FB_BANNER_PLACEMENT_ID,
-                                                metaFallbackSize
-                                            )
-                                            currentFbAdView = fbAdView
-                                            val fbListener = object : com.facebook.ads.AdListener {
-                                                override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
-                                                    Log.w(TAG, "Meta Direct Banner also failed: ${error?.errorMessage} (code: ${error?.errorCode})")
-                                                    isAdFailed = true
-                                                    isAdLoaded = false
-                                                }
-
-                                                override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
-                                                    Log.d(TAG, "Meta Direct Banner loaded successfully via Fallback!")
-                                                    isAdLoaded = true
-                                                    isAdFailed = false
-                                                }
-
-                                                override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
-                                                override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
-                                            }
-                                            frameLayout.addView(fbAdView)
-                                            fbAdView.loadAd(fbAdView.buildLoadAdConfig().withAdListener(fbListener).build())
-                                        } catch (e: Exception) {
-                                            Log.e(TAG, "Exception in Meta fallback banner", e)
-                                            isAdFailed = true
-                                            isAdLoaded = false
-                                        }
+                                        // Meta Audience Network on Android is Bidding-only (served via AdMob Mediation above).
+                                        // Avoid direct non-bidding Meta SDK fallback calls that register 0-fill Requests.
+                                        Log.w(TAG, "AdMob + Meta Bidding Banner failed: ${loadAdError.message} (code: ${loadAdError.code})")
+                                        isAdFailed = true
+                                        isAdLoaded = false
                                     }
 
                                     override fun onAdClicked() {

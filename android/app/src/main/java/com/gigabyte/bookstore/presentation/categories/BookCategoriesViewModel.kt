@@ -105,6 +105,7 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
             homeRepository.listenToAllBooks().collect { books ->
                 if (books.isNotEmpty()) {
                     _allBooks.value = books
+                    app.syncManager.updateCachedBooks(books)
                 }
             }
         }
@@ -131,6 +132,20 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
                 val isUnlocked = app.appPreferences.isBundleUnlocked("audiobook_bundle") ||
                     (bundleId != null && app.appPreferences.isBundleUnlocked(bundleId))
                 val groups = computeCategoryGroups(allBooks, bundles, bundleId, query)
+
+                // Publish exact category-free book IDs to BookSyncManager so BookDetailsScreen always matches BookCategoriesScreen
+                val freeCount = app.appPreferences.getFreeBooksPerCategoryCount().coerceAtLeast(1)
+                val freeIds = buildSet {
+                    for (group in groups) {
+                        group.books.take(freeCount).forEach { b ->
+                            add(b.id)
+                            b.slug?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        }
+                    }
+                }
+                if (freeIds.isNotEmpty()) {
+                    app.syncManager.updateCategoryFreeBookIds(freeIds)
+                }
 
                 BookCategoriesUiState(
                     isLoading = allBooks.isEmpty() && bundles.isEmpty(),

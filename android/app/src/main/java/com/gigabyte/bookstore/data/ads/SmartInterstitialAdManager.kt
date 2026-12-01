@@ -28,13 +28,10 @@ private const val TAG = "SmartInterstitialAdManager"
 class SmartInterstitialAdManager private constructor(private val context: Context) {
 
     private var interstitialAd: InterstitialAd? = null
-    private var metaInterstitialAd: com.facebook.ads.InterstitialAd? = null
     private var isLoading = false
     private var isShowingAd = false
     private var lastShownTime: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingMetaOnAdClosed: (() -> Unit)? = null
-    private var pendingMetaOnAdShown: (() -> Unit)? = null
 
     // Minimum cooldown between full-screen interstitials (5 minutes = 300,000 ms)
     private val MIN_COOLDOWN_MS = 300_000L
@@ -61,86 +58,24 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             adRequest,
             object : InterstitialAdLoadCallback() {
                 override fun onAdLoaded(ad: InterstitialAd) {
-                    Log.d(TAG, "Smart Interstitial Ad preloaded successfully: $adUnitId")
+                    val adapter = ad.responseInfo.mediationAdapterClassName ?: "AdMob"
+                    Log.d(TAG, "Smart Interstitial preloaded via $adapter: $adUnitId")
                     interstitialAd = ad
                     isLoading = false
                 }
 
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                    Log.w(TAG, "Smart Interstitial preload failed: ${loadAdError.message} (code: ${loadAdError.code}). Trying Meta direct preload...")
+                    // Meta Audience Network on Android is Bidding-only (mediated by AdMob above).
+                    Log.w(TAG, "Smart Interstitial preload failed: ${loadAdError.message} (code: ${loadAdError.code})")
                     interstitialAd = null
                     isLoading = false
-                    preloadMetaDirectInterstitial()
                 }
             }
         )
     }
 
-    private fun preloadMetaDirectInterstitial() {
-        try {
-            val fbAd = com.facebook.ads.InterstitialAd(context, AdConfig.FB_INTERSTITIAL_PLACEMENT_ID)
-            val fbListener = object : com.facebook.ads.InterstitialAdListener {
-                override fun onInterstitialDisplayed(ad: com.facebook.ads.Ad?) {
-                    Log.d(TAG, "Meta Direct Interstitial shown.")
-                    isShowingAd = true
-                    AdConfig.markFullScreenAdShown()
-                    lastShownTime = System.currentTimeMillis()
-                    actionCounter = 0
-                    val shownCb = pendingMetaOnAdShown
-                    pendingMetaOnAdShown = null
-                    if (shownCb != null) {
-                        mainHandler.post { shownCb() }
-                    }
-                }
-
-                override fun onInterstitialDismissed(ad: com.facebook.ads.Ad?) {
-                    Log.d(TAG, "Meta Direct Interstitial dismissed.")
-                    metaInterstitialAd = null
-                    isShowingAd = false
-                    AdConfig.markFullScreenAdDismissed()
-                    lastShownTime = System.currentTimeMillis()
-                    actionCounter = 0
-                    val closedCb = pendingMetaOnAdClosed
-                    pendingMetaOnAdClosed = null
-                    pendingMetaOnAdShown = null
-                    if (closedCb != null) {
-                        mainHandler.post { closedCb() }
-                    }
-                    preloadAd()
-                }
-
-                override fun onError(ad: com.facebook.ads.Ad?, error: com.facebook.ads.AdError?) {
-                    Log.w(TAG, "Meta Direct Interstitial preload failed: ${error?.errorMessage} (code: ${error?.errorCode})")
-                    metaInterstitialAd = null
-                    val wasShowing = isShowingAd
-                    isShowingAd = false
-                    if (wasShowing) {
-                        AdConfig.markFullScreenAdDismissed()
-                    }
-                    val closedCb = pendingMetaOnAdClosed
-                    pendingMetaOnAdClosed = null
-                    pendingMetaOnAdShown = null
-                    if (closedCb != null) {
-                        mainHandler.post { closedCb() }
-                    }
-                }
-
-                override fun onAdLoaded(ad: com.facebook.ads.Ad?) {
-                    Log.d(TAG, "Meta Direct Interstitial preloaded successfully via Fallback!")
-                    metaInterstitialAd = fbAd
-                }
-
-                override fun onAdClicked(ad: com.facebook.ads.Ad?) {}
-                override fun onLoggingImpression(ad: com.facebook.ads.Ad?) {}
-            }
-            fbAd.loadAd(fbAd.buildLoadAdConfig().withAdListener(fbListener).build())
-        } catch (e: Exception) {
-            Log.e(TAG, "Exception preloading Meta direct interstitial", e)
-        }
-    }
-
     fun isAdReady(): Boolean {
-        return (interstitialAd != null) || (metaInterstitialAd?.isAdLoaded == true)
+        return interstitialAd != null
     }
 
     /**
@@ -249,26 +184,6 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
         // Safety 6: Check if ad is cached and ready
         val currentAd = interstitialAd
         if (currentAd == null) {
-            val fbAd = metaInterstitialAd
-            if (fbAd != null && fbAd.isAdLoaded) {
-                Log.d(TAG, "Showing preloaded Meta Direct Interstitial (Fallback active)!")
-                try {
-                    isShowingAd = true
-                    AdConfig.markFullScreenAdShown()
-                    pendingMetaOnAdShown = onAdShown
-                    pendingMetaOnAdClosed = onAdClosed
-                    fbAd.show()
-                    return
-                } catch (e: Exception) {
-                    Log.e(TAG, "Exception showing Meta direct interstitial", e)
-                    isShowingAd = false
-                    AdConfig.markFullScreenAdDismissed()
-                    pendingMetaOnAdShown = null
-                    pendingMetaOnAdClosed = null
-                    metaInterstitialAd = null
-                }
-            }
-
             Log.d(TAG, "Interstitial not ready yet. Preloading...")
             onAdClosed()
             preloadAd()

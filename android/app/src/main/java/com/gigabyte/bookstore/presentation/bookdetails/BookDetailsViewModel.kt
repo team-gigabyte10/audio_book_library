@@ -55,14 +55,31 @@ class BookDetailsViewModel(
     val rewardUnlockHours: StateFlow<Int> = appPreferences.bookRewardUnlockHours
     val allowBookRewardAdUnlock: StateFlow<Boolean> = appPreferences.allowBookRewardAdUnlock
     val bookUnlockMode: StateFlow<String> = appPreferences.bookUnlockMode
+    val cachedBooks: StateFlow<List<com.gigabyte.bookstore.data.models.RemoteBook>> = syncManager.cachedBooks
+    val categoryFreeBookIds: StateFlow<Set<String>> = syncManager.categoryFreeBookIds
+
+    private fun normalizeCategory(raw: String?): String {
+        val cat = raw?.trim()
+        return if (cat.isNullOrBlank() || cat.equals("General", ignoreCase = true)) {
+            "আত্মউন্নয়ন ও ক্লাসিক"
+        } else {
+            cat
+        }
+    }
 
     fun isCategoryFreeBook(): Boolean {
+        val freeIds = syncManager.categoryFreeBookIds.value
+        if (freeIds.contains(bookId)) return true
+        val currentBookId = _book.value?.id
+        if (!currentBookId.isNullOrBlank() && freeIds.contains(currentBookId)) return true
+
         val allBooks = syncManager.cachedBooks.value
         val thisBook = allBooks.find { it.id == bookId || it.slug == bookId } ?: return false
-        val catName = thisBook.category?.trim().takeIf { !it.isNullOrBlank() } ?: "আত্মউন্নয়ন ও ক্লাসিক"
+        if (freeIds.contains(thisBook.id) || (thisBook.slug != null && freeIds.contains(thisBook.slug))) return true
+
+        val catName = normalizeCategory(thisBook.category)
         val booksInSameCategory = allBooks.filter {
-            val c = it.category?.trim().takeIf { !it.isNullOrBlank() } ?: "আত্মউন্নয়ন ও ক্লাসিক"
-            c.equals(catName, ignoreCase = true)
+            normalizeCategory(it.category).equals(catName, ignoreCase = true)
         }
         val freeCount = appPreferences.getFreeBooksPerCategoryCount().coerceAtLeast(1)
         val idx = booksInSameCategory.indexOfFirst { it.id == thisBook.id || it.slug == thisBook.slug }

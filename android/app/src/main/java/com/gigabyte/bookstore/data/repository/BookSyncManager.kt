@@ -63,6 +63,22 @@ class BookSyncManager(
     private val _cachedBooks = MutableStateFlow<List<RemoteBook>>(emptyList())
     val cachedBooks: StateFlow<List<RemoteBook>> = _cachedBooks.asStateFlow()
 
+    /** Book IDs (and slugs) currently marked as category-free preview books across BookCategoriesScreen & BookDetailsScreen. */
+    private val _categoryFreeBookIds = MutableStateFlow<Set<String>>(emptySet())
+    val categoryFreeBookIds: StateFlow<Set<String>> = _categoryFreeBookIds.asStateFlow()
+
+    fun updateCachedBooks(books: List<RemoteBook>) {
+        if (books.isNotEmpty()) {
+            _cachedBooks.value = books
+        }
+    }
+
+    fun updateCategoryFreeBookIds(ids: Set<String>) {
+        if (ids.isNotEmpty() || _categoryFreeBookIds.value.isNotEmpty()) {
+            _categoryFreeBookIds.value = ids
+        }
+    }
+
     init {
         try {
             val initialDiskBooks = loadCatalogFromDisk()
