@@ -77,18 +77,23 @@ class FacebookRewardAdManager(private val context: Context) {
      * Preloads a rewarded video ad in background via AdMob Mediation (bidding Meta Audience Network).
      * Preload runs completely silently; background errors are never dispatched to user-facing callbacks.
      */
-    fun preloadAd(adUnitId: String = AdConfig.ADMOB_REWARDED_AD_UNIT_ID) {
+    fun preloadAd(adUnitId: String = AdConfig.getRewardedAdUnitId()) {
         if (!AdConfig.isAdsEnabled || isAdLoaded || isAdLoading) return
 
+        val effectiveAdUnitId = if (com.gigabyte.bookstore.BuildConfig.DEBUG && AdConfig.isTestMode) {
+            AdConfig.TEST_REWARDED_AD_UNIT_ID
+        } else {
+            adUnitId
+        }
         isAdLoading = true
         val adRequest = AdRequest.Builder().build()
         RewardedAd.load(
             context,
-            adUnitId,
+            effectiveAdUnitId,
             adRequest,
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
-                    Log.d(TAG, "Rewarded video preloaded successfully via AdMob + Meta Mediation: $adUnitId")
+                    Log.d(TAG, "Rewarded video preloaded successfully via AdMob + Meta Mediation: $effectiveAdUnitId")
                     admobRewardedAd = ad
                     isAdLoaded = true
                     isAdLoading = false
@@ -218,7 +223,7 @@ class FacebookRewardAdManager(private val context: Context) {
      */
     fun showAd(
         activity: Activity,
-        placementId: String = AdConfig.ADMOB_REWARDED_AD_UNIT_ID,
+        placementId: String = AdConfig.getRewardedAdUnitId(),
         onRewardEarned: () -> Unit,
         onClosed: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
@@ -284,12 +289,17 @@ class FacebookRewardAdManager(private val context: Context) {
             showMetaDirectRewardedAd(activity)
         } else {
             // Ad not ready: try to load and notify caller
+            val effectivePlacementId = if (com.gigabyte.bookstore.BuildConfig.DEBUG && AdConfig.isTestMode) {
+                AdConfig.TEST_REWARDED_AD_UNIT_ID
+            } else {
+                placementId
+            }
             Log.w(TAG, "Ad was not preloaded, attempting direct load & show via AdMob")
             isAdLoading = true
             val adRequest = AdRequest.Builder().build()
             RewardedAd.load(
                 activity,
-                placementId,
+                effectivePlacementId,
                 adRequest,
                 object : RewardedAdLoadCallback() {
                     override fun onAdLoaded(freshAd: RewardedAd) {

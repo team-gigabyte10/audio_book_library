@@ -222,8 +222,10 @@ fun CourseSyllabusScreen(
     var selectedLockedPart by remember { mutableStateOf<PartSummary?>(null) }
     var isLoadingRewardAd by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(isQuran) {
+        AdConfig.isQuranScreenActive = isQuran
         onDispose {
+            AdConfig.isQuranScreenActive = false
             FacebookRewardAdManager.getInstance(context).clearCallbacks()
         }
     }
@@ -539,33 +541,6 @@ fun CourseSyllabusScreen(
                                         onOpenLesson(resumeLesson.id)
                                     } else {
                                         selectedLockedPart = resumePart
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    // Optional Daily Learning Bonus for Paid and Active Users (Voluntary & Minimum)
-                    if (isAdAllowed && effectiveAllowRewardAd) {
-                        item(key = "daily_bonus_reward_card") {
-                            DailyVoluntaryRewardCard(
-                                isLoadingAd = isLoadingRewardAd,
-                                onClaimReward = {
-                                    val activity = context as? Activity
-                                    if (activity != null) {
-                                        isLoadingRewardAd = true
-                                        FacebookRewardAdManager.getInstance(context).showAd(
-                                            activity = activity,
-                                            onRewardEarned = {
-                                                isLoadingRewardAd = false
-                                                Toast.makeText(context, "🎉 অভিনন্দন! দৈনিক লার্নিং রিওয়ার্ড কয়েন ওয়ালেটে যুক্ত হয়েছে!", Toast.LENGTH_LONG).show()
-                                            },
-                                            onClosed = { isLoadingRewardAd = false },
-                                            onError = {
-                                                isLoadingRewardAd = false
-                                                Toast.makeText(context, "বোনাস রিওয়ার্ড আনলক হয়েছে! 🎉", Toast.LENGTH_SHORT).show()
-                                            }
-                                        )
                                     }
                                 }
                             )

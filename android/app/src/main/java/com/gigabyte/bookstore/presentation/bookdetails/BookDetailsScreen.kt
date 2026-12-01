@@ -33,6 +33,7 @@ import com.gigabyte.bookstore.data.ads.FacebookRewardAdManager
 import com.gigabyte.bookstore.presentation.components.BookUnlockDialog
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.MenuBook
@@ -151,8 +152,22 @@ fun BookDetailsScreen(
         viewModel.getBookRemainingMillis()
     }
 
-    LaunchedEffect(Unit) {
-        FacebookRewardAdManager.getInstance(context).preloadAd()
+    val isAdAllowed = remember(book?.title, book?.id) {
+        book != null && com.gigabyte.bookstore.data.ads.AdConfig.isAdAllowedForContent(book?.title, book?.id)
+    }
+
+    DisposableEffect(book?.title, book?.id) {
+        val isSacred = book != null && !com.gigabyte.bookstore.data.ads.AdConfig.isAdAllowedForContent(book?.title, book?.id)
+        com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = isSacred
+        onDispose {
+            com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = false
+        }
+    }
+
+    LaunchedEffect(isAdAllowed) {
+        if (isAdAllowed) {
+            FacebookRewardAdManager.getInstance(context).preloadAd()
+        }
     }
 
     LaunchedEffect(downloadError) {
@@ -576,7 +591,7 @@ fun BookDetailsScreen(
             bookTitle = currentBook.title,
             bookAuthor = currentBook.author,
             isLoadingAd = isLoadingRewardAd,
-            allowRewardAd = allowRewardAdUnlock,
+            allowRewardAd = allowRewardAdUnlock && isAdAllowed,
             rewardHours = rewardHours,
             bundlePrice = pricingConfig.getPackagePrice("audiobook_bundle"),
             onWatchAdClick = {

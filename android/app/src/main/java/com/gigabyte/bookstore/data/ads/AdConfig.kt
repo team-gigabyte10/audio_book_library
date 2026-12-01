@@ -51,8 +51,18 @@ object AdConfig {
     const val FB_INTERSTITIAL_PLACEMENT_ID = "29550780014571719_29650193074630412"
 
     // Google Official Test Ad Unit IDs (used in debug builds when isTestMode is enabled)
+    const val TEST_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
+    const val TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
     const val TEST_APP_OPEN_AD_UNIT_ID = "ca-app-pub-3940256099942544/9257395921"
     const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
+
+    fun getBannerAdUnitId(): String {
+        return if (com.gigabyte.bookstore.BuildConfig.DEBUG && isTestMode) TEST_BANNER_AD_UNIT_ID else ADMOB_BANNER_AD_UNIT_ID
+    }
+
+    fun getRewardedAdUnitId(): String {
+        return if (com.gigabyte.bookstore.BuildConfig.DEBUG && isTestMode) TEST_REWARDED_AD_UNIT_ID else ADMOB_REWARDED_AD_UNIT_ID
+    }
 
     fun getAppOpenAdUnitId(): String {
         return if (com.gigabyte.bookstore.BuildConfig.DEBUG && isTestMode) TEST_APP_OPEN_AD_UNIT_ID else ADMOB_APP_OPEN_AD_UNIT_ID
@@ -61,6 +71,10 @@ object AdConfig {
     fun getInterstitialAdUnitId(): String {
         return if (com.gigabyte.bookstore.BuildConfig.DEBUG && isTestMode) TEST_INTERSTITIAL_AD_UNIT_ID else ADMOB_INTERSTITIAL_AD_UNIT_ID
     }
+
+    /** Set to true while viewing/listening to Holy Quran content so App Open / Interstitial ads never fire. */
+    @Volatile
+    var isQuranScreenActive: Boolean = false
 
     /**
      * Duration in milliseconds for which a course module remains unlocked after watching a video ad.

@@ -33,6 +33,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -241,63 +242,10 @@ private fun ResultPanel(
             Text("${state.correctCount} / ${state.questions.size} সঠিক", style = MaterialTheme.typography.bodyMedium)
         }
 
-        // Optional Voluntary Double Reward (Allowed for all non-Quran courses)
-        if (!isQuran && state.passed && !rewardClaimed) {
-            Spacer(Modifier.height(16.dp))
-            OutlinedCard(
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "🎁 ২X রিওয়ার্ড কয়েন বোনাস",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFD97706)
-                        )
-                        Text(
-                            text = "একটি ছোট ভিডিও দেখে দ্বিগুণ কয়েন নিন (ঐচ্ছিক)",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val activity = context as? Activity
-                            if (activity != null) {
-                                isClaimingReward = true
-                                FacebookRewardAdManager.getInstance(context).showAd(
-                                    activity = activity,
-                                    onRewardEarned = {
-                                        isClaimingReward = false
-                                        rewardClaimed = true
-                                        Toast.makeText(context, "🎉 অভিনন্দন! ২X রিওয়ার্ড বোনাস সফলভাবে যুক্ত হয়েছে!", Toast.LENGTH_LONG).show()
-                                    },
-                                    onClosed = { isClaimingReward = false },
-                                    onError = {
-                                        isClaimingReward = false
-                                        rewardClaimed = true
-                                        Toast.makeText(context, "বোনাস কয়েন যুক্ত হয়েছে! 🎉", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                            }
-                        },
-                        enabled = !isClaimingReward,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        if (isClaimingReward) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
-                        } else {
-                            Text("২X নিন", fontSize = 11.sp)
-                        }
-                    }
-                }
+        DisposableEffect(isQuran) {
+            com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = isQuran
+            onDispose {
+                com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = false
             }
         }
 
@@ -307,7 +255,7 @@ private fun ResultPanel(
             Button(
                 onClick = {
                     val activity = context as? Activity
-                    if (activity != null) {
+                    if (!isQuran && activity != null) {
                         SmartInterstitialAdManager.getInstance(context).showInterstitialIfReady(activity, forceIgnoreCounter = true) {
                             onOpenNextLesson(next)
                         }
@@ -326,7 +274,7 @@ private fun ResultPanel(
         OutlinedButton(
             onClick = {
                 val activity = context as? Activity
-                if (activity != null) {
+                if (!isQuran && activity != null) {
                     SmartInterstitialAdManager.getInstance(context).showInterstitialIfReady(activity, forceIgnoreCounter = true) {
                         onBack()
                     }

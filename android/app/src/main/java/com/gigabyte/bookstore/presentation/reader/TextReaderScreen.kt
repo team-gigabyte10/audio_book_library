@@ -83,7 +83,16 @@ fun TextReaderScreen(
 
     val savedItemIndex = remember(viewModel.bookId) { viewModel.preferences.getReaderLastReadIndex(viewModel.bookId) }
     val savedItemOffset = remember(viewModel.bookId) { viewModel.preferences.getReaderLastReadOffset(viewModel.bookId) }
-    val isAdAllowed = remember(book?.title, book?.id) { AdConfig.isAdAllowedForContent(book?.title, book?.id) }
+    val isAdAllowed = remember(book?.title, book?.id, viewModel.bookId) {
+        book != null && AdConfig.isAdAllowedForContent(book?.title, book?.id ?: viewModel.bookId)
+    }
+    DisposableEffect(book?.title, book?.id, viewModel.bookId) {
+        val isSacred = !AdConfig.isAdAllowedForContent(book?.title, book?.id ?: viewModel.bookId)
+        AdConfig.isQuranScreenActive = isSacred
+        onDispose {
+            AdConfig.isQuranScreenActive = false
+        }
+    }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = savedItemIndex,
         initialFirstVisibleItemScrollOffset = savedItemOffset
@@ -211,7 +220,7 @@ fun TextReaderScreen(
                             if (isNavigatingBack) return@IconButton
                             isNavigatingBack = true
                             viewModel.closePlayer()
-                            if (activity != null) {
+                            if (isAdAllowed && activity != null) {
                                 SmartInterstitialAdManager.getInstance(activity).showInterstitialIfReady(activity) {
                                     onBackClick()
                                 }
@@ -305,7 +314,7 @@ fun TextReaderScreen(
                 )
                 if (isAdAllowed) {
                     FacebookBannerAd(
-                        placementId = AdConfig.ADMOB_BANNER_AD_UNIT_ID,
+                        placementId = AdConfig.getBannerAdUnitId(),
                         adSize = AdSize.BANNER,
                         showContainer = false,
                         modifier = Modifier

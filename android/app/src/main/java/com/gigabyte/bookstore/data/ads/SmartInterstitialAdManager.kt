@@ -171,11 +171,19 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
                 isShowingAd = false
             } else {
                 Log.d(TAG, "Interstitial skipped: This interstitial is already showing.")
+                onAdClosed()
                 return
             }
         }
         if (AdConfig.isFullScreenAdCurrentlyActive()) {
             Log.d(TAG, "Interstitial skipped: Another full-screen ad is currently active.")
+            onAdClosed()
+            return
+        }
+
+        // Never show ads on Holy Quran screens
+        if (AdConfig.isQuranScreenActive) {
+            Log.d(TAG, "Interstitial skipped: Holy Quran screen is active.")
             onAdClosed()
             return
         }
@@ -199,7 +207,8 @@ class SmartInterstitialAdManager private constructor(private val context: Contex
             it.isBundleUnlocked("audiobook_bundle") ||
             it.isBundleUnlocked("mega_bundle") ||
             it.isAdmin.value ||
-            it.userStatus.value == "active"
+            it.userStatus.value.equals("paid", ignoreCase = true) ||
+            it.userStatus.value.equals("active", ignoreCase = true)
         } ?: false
         if (isPaid) {
             Log.d(TAG, "Interstitial skipped: User is a paid/premium member.")

@@ -29,7 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.BanglaAudiobookApp
+import com.gigabyte.bookstore.BuildConfig
 import com.gigabyte.bookstore.data.ads.AdConfig
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
@@ -47,7 +49,7 @@ private const val TAG = "AdMobBannerAd"
 @Composable
 fun FacebookBannerAd(
     modifier: Modifier = Modifier,
-    placementId: String = AdConfig.ADMOB_BANNER_AD_UNIT_ID,
+    placementId: String = AdConfig.getBannerAdUnitId(),
     adSize: AdSize = AdSize.MEDIUM_RECTANGLE,
     showContainer: Boolean = true,
     fallback: @Composable (() -> Unit)? = null
@@ -59,16 +61,30 @@ fun FacebookBannerAd(
 
     val context = LocalContext.current
     val app = context.applicationContext as? BanglaAudiobookApp
-    val isPaid = app?.appPreferences?.let {
-        it.isBundleUnlocked("audiobook_bundle") ||
-        it.isBundleUnlocked("mega_bundle") ||
-        it.isAdmin.value ||
-        it.userStatus.value == "active"
-    } ?: false
+    val prefs = app?.appPreferences
+    val isAdmin = prefs?.isAdmin?.collectAsStateWithLifecycle()?.value ?: false
+    val userStatus = prefs?.userStatus?.collectAsStateWithLifecycle()?.value ?: ""
+    val unlockedBundles = prefs?.unlockedBundles?.collectAsStateWithLifecycle()?.value ?: emptySet()
+
+    val isPaid = isAdmin ||
+        userStatus.equals("paid", ignoreCase = true) ||
+        userStatus.equals("active", ignoreCase = true) ||
+        unlockedBundles.isNotEmpty()
 
     if (isPaid) {
         fallback?.invoke()
         return
+    }
+
+    val effectiveAdUnitId = if (BuildConfig.DEBUG && AdConfig.isTestMode) {
+        AdConfig.TEST_BANNER_AD_UNIT_ID
+    } else {
+        placementId
+    }
+    val metaFallbackSize = if (adSize == AdSize.BANNER || adSize.height <= 60) {
+        com.facebook.ads.AdSize.BANNER_HEIGHT_50
+    } else {
+        com.facebook.ads.AdSize.RECTANGLE_HEIGHT_250
     }
 
     var isAdLoaded by remember { mutableStateOf(false) }
@@ -109,10 +125,10 @@ fun FacebookBannerAd(
 
                             val adView = AdView(context).apply {
                                 setAdSize(adSize)
-                                adUnitId = placementId
+                                adUnitId = effectiveAdUnitId
                                 adListener = object : AdListener() {
                                     override fun onAdLoaded() {
-                                        Log.d(TAG, "AdMob + Meta Banner loaded successfully: $placementId")
+                                        Log.d(TAG, "AdMob + Meta Banner loaded successfully: $effectiveAdUnitId")
                                         isAdLoaded = true
                                         isAdFailed = false
                                     }
@@ -124,7 +140,7 @@ fun FacebookBannerAd(
                                             val fbAdView = com.facebook.ads.AdView(
                                                 context,
                                                 AdConfig.FB_BANNER_PLACEMENT_ID,
-                                                com.facebook.ads.AdSize.RECTANGLE_HEIGHT_250
+                                                metaFallbackSize
                                             )
                                             currentFbAdView = fbAdView
                                             val fbListener = object : com.facebook.ads.AdListener {
@@ -168,25 +184,6 @@ fun FacebookBannerAd(
                         },
                         update = { _ -> }
                     )
-
-                    // Small "Ad" or "বিজ্ঞাপন" sponsored badge in corner
-                    if (isAdLoaded) {
-                        Surface(
-                            color = Color(0x99000000),
-                            shape = RoundedCornerShape(topStart = 8.dp, bottomEnd = 6.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(2.dp)
-                        ) {
-                            Text(
-                                text = "Ad · বিজ্ঞাপন",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFE2E8F0),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                 }
             }
 

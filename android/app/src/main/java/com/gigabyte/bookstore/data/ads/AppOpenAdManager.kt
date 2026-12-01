@@ -113,8 +113,8 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
             return
         }
 
-        // Safety 1: Global ads switch
-        if (!AdConfig.isAdsEnabled) {
+        // Safety 1: Global ads switch & Holy Quran respect guard
+        if (!AdConfig.isAdsEnabled || AdConfig.isQuranScreenActive) {
             onShowAdCompleteListener()
             return
         }
@@ -125,7 +125,8 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
             it.isBundleUnlocked("audiobook_bundle") ||
             it.isBundleUnlocked("mega_bundle") ||
             it.isAdmin.value ||
-            it.userStatus.value == "active"
+            it.userStatus.value.equals("paid", ignoreCase = true) ||
+            it.userStatus.value.equals("active", ignoreCase = true)
         }
         if (isPaid) {
             Log.d(TAG, "Skipping App Open Ad: User is a paid/premium member.")
