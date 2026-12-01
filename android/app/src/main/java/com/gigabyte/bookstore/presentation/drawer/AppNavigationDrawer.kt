@@ -62,7 +62,6 @@ fun AppDrawerContent(
     onManageBookPolicyClick: (() -> Unit)? = null,
     onReferralClick: () -> Unit,
     onReferAndEarnClick: (() -> Unit)? = null,
-    onCommunicationSkillsClick: (() -> Unit)? = null,
     onAboutUsClick: () -> Unit,
     onSettingsClick: (() -> Unit)? = null,
     onHomeClick: (() -> Unit)? = null,
@@ -390,14 +389,6 @@ fun AppDrawerContent(
                         icon = Icons.Default.LibraryBooks,
                         title = "আমার লাইব্রেরি (Library)",
                         onClick = onLibraryClick
-                    )
-                }
-
-                if (onCommunicationSkillsClick != null) {
-                    DrawerMenuItem(
-                        icon = Icons.Default.Forum,
-                        title = "কমিউনিকেশন স্কিলস (Communication)",
-                        onClick = onCommunicationSkillsClick
                     )
                 }
 

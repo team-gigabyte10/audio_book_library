@@ -260,10 +260,6 @@ fun HomeScreen(
                     scope.launch { drawerState.close() }
                     showBookmarksDialog = true
                 },
-                onCommunicationSkillsClick = {
-                    scope.launch { drawerState.close() }
-                    onNavigateToCommunicationSkills()
-                },
                 onPaymentClick = {
                     scope.launch { drawerState.close() }
                     onNavigateToPayment(null)
