@@ -45,11 +45,13 @@ class BanglaTTSManager(
     private val _currentVoice = MutableStateFlow<BanglaVoiceProfile>(BanglaVoicePresets.PRESETS[0])
     val currentVoice: StateFlow<BanglaVoiceProfile> = _currentVoice.asStateFlow()
 
-    private val listeners = mutableListOf<TTSPlaybackListener>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<TTSPlaybackListener>()
 
     private var currentSpeechRate: Float = 1.0f
     private var currentPitch: Float = 1.0f
     private var pendingChunk: Pair<String, Int>? = null
+    private var reinitRetryCount: Int = 0
+    private val maxReinitRetries: Int = 2
 
     init {
         initializeTTS()
@@ -334,20 +336,23 @@ class BanglaTTSManager(
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
         }
 
-        var result = currentTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        if (result != TextToSpeech.SUCCESS) {
-            try {
-                Thread.sleep(50)
-            } catch (_: Exception) {}
-            result = currentTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        }
+        val result = currentTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
 
         if (result == TextToSpeech.SUCCESS) {
+            reinitRetryCount = 0
             _isSpeaking.value = true
             return true
         } else {
-            pendingChunk = Pair(text, chunkIndex)
-            initializeTTS()
+            if (reinitRetryCount < maxReinitRetries) {
+                reinitRetryCount++
+                pendingChunk = Pair(text, chunkIndex)
+                initializeTTS()
+            } else {
+                reinitRetryCount = 0
+                pendingChunk = null
+                _isSpeaking.value = false
+                listeners.forEach { it.onPlaybackError(utteranceId, "ভয়েস ইঞ্জিন চালু করা যায়নি") }
+            }
             return false
         }
     }

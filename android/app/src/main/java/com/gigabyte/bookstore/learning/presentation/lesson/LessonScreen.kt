@@ -150,6 +150,22 @@ fun LessonScreen(
         onDispose { view.keepScreenOn = false }
     }
 
+    // Pause LessonPlayer on backgrounding so LessonPlayer.runQueue() doesn't advance while app is minimized
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel.isQuran) {
+        com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = viewModel.isQuran
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                viewModel.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = false
+        }
+    }
+
     val content = uiState.content
     Scaffold(
         topBar = {

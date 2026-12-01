@@ -113,6 +113,22 @@ class TextReaderViewModel(
 
             _chapterChunksMap.value = mapOf(idx to initialChunks)
             _chapterChunks.value = initialChunks
+
+            // Pre-chunk remaining chapters off the main thread so LazyColumn never runs regex during composition
+            if (chapList.size > 1) {
+                val allChunks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val map = mutableMapOf<Int, List<ChunkInfo>>()
+                    map[idx] = initialChunks
+                    chapList.forEachIndexed { cIdx, chapter ->
+                        if (cIdx != idx) {
+                            val cleanText = "${chapter.title}。\n\n" + MarkdownCleaner.cleanForTTS(chapter.content)
+                            map[cIdx] = SentenceChunker.splitIntoChunks(cleanText)
+                        }
+                    }
+                    map.toMap()
+                }
+                _chapterChunksMap.value = allChunks
+            }
         }
     }
 

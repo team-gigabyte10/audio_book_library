@@ -398,18 +398,18 @@ fun LibraryScreen(
 
 
                 // 2. Continue Listening Hero Card (if history exists)
-                if (lastPlayed != null) {
+                lastPlayed?.let { history ->
                     item {
                         ContinueListeningCard(
-                            bookTitle = lastPlayed!!.bookTitle,
-                            author = lastPlayed!!.author,
-                            chapterTitle = lastPlayed!!.chapterTitle,
-                            coverPath = lastPlayed!!.coverPath,
-                            chunkIndex = lastPlayed!!.chunkIndex,
-                            totalChunks = lastPlayed!!.totalChunks,
-                            isPlaying = playbackState.isPlaying && playbackState.bookId == lastPlayed!!.bookId,
+                            bookTitle = history.bookTitle,
+                            author = history.author,
+                            chapterTitle = history.chapterTitle,
+                            coverPath = history.coverPath,
+                            chunkIndex = history.chunkIndex,
+                            totalChunks = history.totalChunks,
+                            isPlaying = playbackState.isPlaying && playbackState.bookId == history.bookId,
                             onContinueClick = { viewModel.continueLastPlayed() },
-                            onOpenBook = { onBookClick(lastPlayed!!.bookId) }
+                            onOpenBook = { onBookClick(history.bookId) }
                         )
                     }
                 }

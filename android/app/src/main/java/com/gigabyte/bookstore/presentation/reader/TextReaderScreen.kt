@@ -38,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.presentation.components.findActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,12 +125,13 @@ fun TextReaderScreen(
         }
     }
 
-    // Auto-save last read position as user scrolls
+    // Auto-save last read position as user scrolls (debounced 500ms to avoid writing SharedPreferences every pixel)
     LaunchedEffect(listState, viewModel.bookId, hasRestoredInitialPosition) {
         if (hasRestoredInitialPosition) {
             snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
                 .distinctUntilChanged()
-                .collect { (itemIdx, offset) ->
+                .collectLatest { (itemIdx, offset) ->
+                    kotlinx.coroutines.delay(500L)
                     if (itemIdx >= 0) {
                         viewModel.preferences.setReaderLastReadPosition(viewModel.bookId, itemIdx, offset)
                     }
@@ -213,7 +216,7 @@ fun TextReaderScreen(
                     }
                 },
                 navigationIcon = {
-                    val activity = LocalContext.current as? Activity
+                    val activity = LocalContext.current.findActivity()
                     var isNavigatingBack by remember { mutableStateOf(false) }
                     IconButton(
                         onClick = {
@@ -345,7 +348,7 @@ fun TextReaderScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 chapters.forEachIndexed { chapIdx, chapter ->
-                    val chunks = chapterChunksMap[chapIdx] ?: viewModel.getChunksForPage(chapIdx)
+                    val chunks = chapterChunksMap[chapIdx].orEmpty()
                     val isThisChapPlaying = isBookPlaying && playbackState.chapterIndex == chapIdx
 
                     // 1. Chapter Header Card with Voice Play Icon

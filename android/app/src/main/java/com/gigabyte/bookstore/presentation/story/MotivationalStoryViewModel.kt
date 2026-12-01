@@ -162,6 +162,7 @@ class MotivationalStoryViewModel(application: Application) : AndroidViewModel(ap
 
     override fun onCleared() {
         super.onCleared()
+        ttsManager.removeListener(ttsListener)
         stopTts()
     }
 }

@@ -85,6 +85,10 @@ class BanglaAudiobookApp : Application() {
         if (lessonAudioDelegate.isInitialized()) lessonAudio.refreshBangla()
     }
 
+    fun stopLessonAudioIfInitialized() {
+        if (lessonAudioDelegate.isInitialized()) lessonAudio.stop()
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

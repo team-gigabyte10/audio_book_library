@@ -2673,6 +2673,12 @@ private fun MerchantPaymentWebViewDialog(
 
                                 loadUrl(checkoutUrl)
                             }
+                        },
+                        onRelease = { webView ->
+                            runCatching {
+                                webView.stopLoading()
+                                webView.destroy()
+                            }
                         }
                     )
 

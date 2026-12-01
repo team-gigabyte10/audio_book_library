@@ -67,8 +67,9 @@ class AppOpenAdManager(private val app: BanglaAudiobookApp) : Application.Activi
                     loadTime = Date().time
 
                     // If cold-start ad was waiting on first launch, attempt to show
-                    if (!coldStartAdAttempted && currentActivity != null) {
-                        showAdIfAvailable(currentActivity!!)
+                    val activeActivity = currentActivity
+                    if (!coldStartAdAttempted && activeActivity != null) {
+                        showAdIfAvailable(activeActivity)
                     }
                 }
 

@@ -13,6 +13,7 @@ import com.gigabyte.bookstore.learning.domain.model.SpeechLang
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,8 @@ import kotlin.coroutines.resume
 class MultiLangAudioPlayer(context: Context) {
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private val appPreferences = AppPreferences(context)
+    private val appPreferences = (context.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp)?.preferences
+        ?: AppPreferences(context)
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
@@ -217,6 +219,7 @@ class MultiLangAudioPlayer(context: Context) {
 
     fun shutdown() {
         stop()
+        scope.cancel()
         runCatching { tts?.shutdown() }
         tts = null
     }

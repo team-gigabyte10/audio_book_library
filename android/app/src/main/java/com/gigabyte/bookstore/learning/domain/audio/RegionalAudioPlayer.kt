@@ -106,61 +106,72 @@ class RegionalAudioPlayer(private val context: Context) {
     ): Boolean {
         stop()
 
-        return suspendCancellableCoroutine { continuation ->
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build()
-                )
-            }
-            activePlayer = player
-
-            continuation.invokeOnCancellation {
-                runCatching {
-                    if (player.isPlaying) player.stop()
-                    player.release()
+        val result = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
                 }
-                if (activePlayer === player) activePlayer = null
-            }
+                activePlayer = player
 
-            var resumed = false
-            fun safeResume(result: Boolean) {
-                if (resumed) return
-                resumed = true
-                if (activePlayer === player) activePlayer = null
-                runCatching { player.release() }
-                if (continuation.isActive) continuation.resume(result)
-            }
+                val resumed = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun safeResume(outcome: Boolean) {
+                    if (!resumed.compareAndSet(false, true)) return
+                    if (activePlayer === player) activePlayer = null
+                    if (activeStopCallback != null) activeStopCallback = null
+                    runCatching { if (player.isPlaying) player.stop() }
+                    runCatching { player.release() }
+                    if (continuation.isActive) continuation.resume(outcome)
+                }
+                activeStopCallback = { safeResume(false) }
 
-            try {
-                configureSource(player)
-                player.setOnPreparedListener { mp ->
-                    runCatching {
-                        val clampedRate = rate.coerceIn(0.5f, 2.0f)
-                        val params = mp.playbackParams
-                        params.speed = clampedRate
-                        params.pitch = 1.0f
-                        mp.playbackParams = params
-                    }
-                    mp.start()
-                }
-                player.setOnCompletionListener {
-                    safeResume(true)
-                }
-                player.setOnErrorListener { _, _, _ ->
+                continuation.invokeOnCancellation {
                     safeResume(false)
-                    true
                 }
-                player.prepareAsync()
-            } catch (_: Throwable) {
-                safeResume(false)
+
+                try {
+                    configureSource(player)
+                    player.setOnPreparedListener { mp ->
+                        if (resumed.get()) return@setOnPreparedListener
+                        runCatching {
+                            val clampedRate = rate.coerceIn(0.5f, 2.0f)
+                            val params = mp.playbackParams
+                            params.speed = clampedRate
+                            params.pitch = 1.0f
+                            mp.playbackParams = params
+                        }
+                        runCatching { mp.start() }.onFailure { safeResume(false) }
+                    }
+                    player.setOnCompletionListener {
+                        safeResume(true)
+                    }
+                    player.setOnErrorListener { _, _, _ ->
+                        safeResume(false)
+                        true
+                    }
+                    player.prepareAsync()
+                } catch (_: Throwable) {
+                    safeResume(false)
+                }
             }
         }
+        return result == true
     }
 
+    @Volatile
+    private var activeStopCallback: (() -> Unit)? = null
+
     fun stop() {
+        val stopCb = activeStopCallback
+        activeStopCallback = null
+        if (stopCb != null) {
+            stopCb.invoke()
+            return
+        }
         val player = activePlayer ?: return
         activePlayer = null
         runCatching {

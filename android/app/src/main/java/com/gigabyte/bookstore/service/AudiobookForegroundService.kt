@@ -41,7 +41,7 @@ class AudiobookForegroundService : Service() {
                 player?.nextChapter()
             }
             ACTION_STOP -> {
-                player?.pause()
+                player?.pause(updateNotification = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY

@@ -9,6 +9,7 @@ import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,8 @@ import kotlin.coroutines.resume
 class KanaAudioPlayer(private val context: Context) {
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private val prefs = AppPreferences(context)
+    private val prefs = (context.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp)?.preferences
+        ?: AppPreferences(context)
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
@@ -200,6 +202,7 @@ class KanaAudioPlayer(private val context: Context) {
 
     fun shutdown() {
         stop()
+        scope.cancel()
         runCatching { tts?.shutdown() }
         tts = null
     }

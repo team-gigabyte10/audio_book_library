@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
             val app = application as? BanglaAudiobookApp
             app?.player?.stopAndClose()
             app?.ttsManager?.stop()
+            app?.stopLessonAudioIfInitialized()
         }
     }
 
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
             val app = application as? BanglaAudiobookApp
             app?.player?.stopAndClose()
             app?.ttsManager?.stop()
+            app?.stopLessonAudioIfInitialized()
         }
         super.onDestroy()
     }

@@ -211,11 +211,12 @@ fun UserQrCodeDialog(
                         modifier = Modifier.fillMaxSize().padding(14.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val currentQrBitmap = qrBitmap
                         if (isLoading) {
                             CircularProgressIndicator(color = Color(0xFF10B981), strokeWidth = 3.dp)
-                        } else if (qrBitmap != null) {
+                        } else if (currentQrBitmap != null) {
                             Image(
-                                bitmap = qrBitmap!!.asImageBitmap(),
+                                bitmap = currentQrBitmap.asImageBitmap(),
                                 contentDescription = "User QR Code",
                                 modifier = Modifier.fillMaxSize()
                             )

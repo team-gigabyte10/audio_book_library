@@ -100,21 +100,25 @@ class QuranRecitationPlayer(private val context: Context) {
         if (ok && target.exists()) target else null
     }
 
+    @Volatile
+    private var activeStopCallback: (() -> Unit)? = null
+
     private suspend fun playFromSource(rate: Float, configure: (MediaPlayer) -> Unit): Boolean {
         stop()
         val result = withTimeoutOrNull(45_000L) {
             suspendCancellableCoroutine<Boolean> { cont ->
                 val player = MediaPlayer()
                 activePlayer = player
-                var settled = false
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
 
                 fun finish(success: Boolean) {
-                    if (!settled) {
-                        settled = true
+                    if (settled.compareAndSet(false, true)) {
+                        activeStopCallback = null
                         releasePlayer(player)
                         if (cont.isActive) cont.resume(success)
                     }
                 }
+                activeStopCallback = { finish(false) }
 
                 runCatching {
                     player.setAudioAttributes(
@@ -125,6 +129,7 @@ class QuranRecitationPlayer(private val context: Context) {
                     )
                     configure(player)
                     player.setOnPreparedListener { mp ->
+                        if (settled.get()) return@setOnPreparedListener
                         runCatching {
                             val clamped = rate.coerceIn(0.60f, 1.40f)
                             mp.playbackParams = PlaybackParams().setSpeed(clamped).setPitch(1.0f)
@@ -147,6 +152,12 @@ class QuranRecitationPlayer(private val context: Context) {
     }
 
     fun stop() {
+        val stopCb = activeStopCallback
+        activeStopCallback = null
+        if (stopCb != null) {
+            stopCb.invoke()
+            return
+        }
         val current = activePlayer
         activePlayer = null
         if (current != null) releasePlayer(current)

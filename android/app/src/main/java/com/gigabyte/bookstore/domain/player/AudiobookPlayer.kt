@@ -48,6 +48,11 @@ class AudiobookPlayer(
 
     private var sleepTimerJob: Job? = null
     private var sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF
+    private val audioFocusManager = com.gigabyte.bookstore.domain.audio.AppAudioFocusManager(context) {
+        if (_playbackState.value.isPlaying) {
+            pause()
+        }
+    }
 
     init {
         ttsManager.addListener(this)
@@ -222,16 +227,20 @@ class AudiobookPlayer(
             totalChunks = currentChunks.size
         )
 
+        audioFocusManager.requestFocus()
         ttsManager.speakChunk(chunk.text, chunkIndex)
         saveCurrentPosition()
         startForegroundServiceNotification()
     }
 
-    fun pause() {
+    fun pause(updateNotification: Boolean = true) {
         ttsManager.stop()
+        audioFocusManager.abandonFocus()
         _playbackState.value = _playbackState.value.copy(isPlaying = false)
         saveCurrentPosition()
-        updateForegroundServiceNotification()
+        if (updateNotification) {
+            updateForegroundServiceNotification()
+        }
     }
 
     fun togglePlayPause() {
@@ -511,6 +520,7 @@ class AudiobookPlayer(
         currentBook = null
         _playbackState.value = PlaybackState()
         ttsManager.stop()
+        audioFocusManager.abandonFocus()
         stopService()
     }
 

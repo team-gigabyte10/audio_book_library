@@ -53,7 +53,7 @@ fun BookCoverView(
     cornerRadius: Dp = 12.dp,
     elevation: Dp = 4.dp
 ) {
-    val gradientIndex = (title.hashCode().let { if (it < 0) -it else it }) % CoverGradients.size
+    val gradientIndex = (title.hashCode() and Int.MAX_VALUE) % CoverGradients.size
     val gradientColors = CoverGradients[gradientIndex]
 
     Surface(

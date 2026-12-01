@@ -162,6 +162,7 @@ class HashirGolpoViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        ttsManager.removeListener(ttsListener)
         stopTts()
     }
 }

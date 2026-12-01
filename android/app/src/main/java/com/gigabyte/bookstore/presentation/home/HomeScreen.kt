@@ -399,7 +399,8 @@ fun HomeScreen(
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
                         // 0. 📢 Notice Marquee Bar (Active announcement)
-                        if (activeNotice != null && activeNotice!!.isActive && activeNotice!!.message.isNotBlank()) {
+                        val currentNotice = activeNotice
+                        if (currentNotice != null && currentNotice.isActive && currentNotice.message.isNotBlank()) {
                             item {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 HomeNoticeMarqueeBar(

@@ -33,9 +33,11 @@ interface StepAudioEngine {
  * On-device TTS engine paired with [QuranRecitationPlayer] for real Male Qari Quran Tilawat.
  * Switches TTS language and voice cleanly per step without affecting other courses.
  */
-class TtsStepEngine(private val context: Context) : StepAudioEngine {
+class TtsStepEngine(
+    private val context: Context,
+    private val appPreferences: AppPreferences = (context.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp)?.preferences ?: AppPreferences(context)
+) : StepAudioEngine {
 
-    private val appPreferences = AppPreferences(context)
     private val quranRecitationPlayer = QuranRecitationPlayer(context.applicationContext)
     private val regionalAudioPlayer = RegionalAudioPlayer(context.applicationContext)
 
@@ -141,17 +143,20 @@ class TtsStepEngine(private val context: Context) : StepAudioEngine {
         engine.shutdown()
         _englishAvailable.value = null
         _banglaAvailable.value = null
+        _japaneseAvailable.value = null
         _urduAvailable.value = null
         _hindiAvailable.value = null
         _germanAvailable.value = null
         _arabicAvailable.value = null
         _chineseAvailable.value = null
+        _koreanAvailable.value = null
         _arabicMaleVoiceAvailable.value = null
         engine = Engine()
     }
 
     fun shutdown() {
         quranRecitationPlayer.stop()
+        regionalAudioPlayer.stop()
         engine.shutdown()
     }
 
