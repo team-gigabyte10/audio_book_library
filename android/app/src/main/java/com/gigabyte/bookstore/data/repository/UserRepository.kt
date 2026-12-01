@@ -636,15 +636,22 @@ class UserRepository(
 
                     if (referrerDoc.exists()) {
                         val refEmail = referrerDoc.getString("email") ?: referrerDoc.id
-                        val refCurrentBal = referrerDoc.getDouble("balance") ?: 0.0
                         val rewardAmount = appPreferences.getPricingConfig().getReferralBonus(packageType, amount)
-                        val updatedRefBal = refCurrentBal + rewardAmount
+                        var updatedRefBal = 0.0
+                        val credited = firestore.runTransaction { tx ->
+                            val latestUser = tx.get(userRef)
+                            if (latestUser.getBoolean("referralRewardPaid") == true) {
+                                return@runTransaction false
+                            }
+                            val latestRef = tx.get(referrerDoc.reference)
+                            val refCurrentBal = latestRef.getDouble("balance") ?: 0.0
+                            updatedRefBal = refCurrentBal + rewardAmount
+                            tx.update(referrerDoc.reference, "balance", updatedRefBal)
+                            tx.update(userRef, "referralRewardPaid", true)
+                            true
+                        }.await()
 
-                        // Credit referral bonus to referrer's balance
-                        referrerDoc.reference.update("balance", updatedRefBal).await()
-
-                        // Mark this referred user as rewarded so they don't trigger multiple bonuses
-                        userRef.update("referralRewardPaid", true).await()
+                        if (!credited) return@withContext Result.success(Unit)
 
                         // Log in referral_rewards collection
                         val rewardMap = hashMapOf(
@@ -869,7 +876,8 @@ class UserRepository(
         method: String,
         accountNumber: String,
         accountType: String,
-        amount: Double
+        amount: Double,
+        enteredPin: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val email = appPreferences.userEmail.value.trim().lowercase()
@@ -878,31 +886,53 @@ class UserRepository(
             if (amount < minWithdrawal) return@withContext Result.failure(Exception("সর্বনিম্ন উত্তোলনের পরিমাণ ৳ ${String.format("%.2f", minWithdrawal)}"))
 
             val userRef = firestore.collection("users").document(email)
-            val userSnap = userRef.get().await()
-            val currentBal = userSnap.getDouble("balance") ?: 0.0
+            val withdrawalRef = firestore.collection("withdrawal_requests").document()
+            val currentDate = User.getCurrentFormattedDate()
+            var newBal = 0.0
+            var migratedHash: String? = null
 
-            if (currentBal < amount) {
-                return@withContext Result.failure(Exception("পর্যাপ্ত ব্যালেন্স নেই (বর্তমান ব্যালেন্স: ৳$currentBal)"))
-            }
+            firestore.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) throw Exception("ব্যবহারকারীর অ্যাকাউন্ট পাওয়া যায়নি")
 
-            val newBal = currentBal - amount
-            userRef.update("balance", newBal).await()
-            appPreferences.updateUserStatus(appPreferences.userStatus.value, newBal, User.getCurrentFormattedDate())
+                val firestorePin = (userSnap.getString("walletPin") ?: appPreferences.getWalletPin()).trim()
+                if (firestorePin.isNotBlank()) {
+                    if (!com.gigabyte.bookstore.data.util.WalletPinSecurity.verifyPin(enteredPin, firestorePin)) {
+                        throw Exception("ভুল ওয়ালেট পিন! নিরাপত্তার স্বার্থে উত্তোলন বাতিল করা হয়েছে।")
+                    }
+                    if (com.gigabyte.bookstore.data.util.WalletPinSecurity.needsMigration(firestorePin)) {
+                        val hashed = com.gigabyte.bookstore.data.util.WalletPinSecurity.hashPin(enteredPin)
+                        tx.update(userRef, "walletPin", hashed)
+                        migratedHash = hashed
+                    }
+                } else if (enteredPin.isBlank()) {
+                    throw Exception("প্রথমে পেমেন্ট স্ক্রিন থেকে ৪-ডিজিটের ওয়ালেট পিন সেট করুন")
+                }
 
-            val withdrawalData = hashMapOf(
-                "email" to email,
-                "name" to appPreferences.userName.value,
-                "method" to method,
-                "accountNumber" to accountNumber.trim(),
-                "accountType" to accountType,
-                "amount" to amount,
-                "submittedAt" to User.getCurrentFormattedDate(),
-                "status" to "pending",
-                "reviewedAt" to "",
-                "rejectionReason" to ""
-            )
+                val currentBal = userSnap.getDouble("balance") ?: 0.0
+                if (currentBal < amount) {
+                    throw Exception("পর্যাপ্ত ব্যালেন্স নেই (বর্তমান ব্যালেন্স: ৳$currentBal)")
+                }
 
-            firestore.collection("withdrawal_requests").add(withdrawalData).await()
+                newBal = currentBal - amount
+                tx.update(userRef, "balance", newBal)
+                val withdrawalData = hashMapOf(
+                    "email" to email,
+                    "name" to (userSnap.getString("name") ?: appPreferences.userName.value),
+                    "method" to method,
+                    "accountNumber" to accountNumber.trim(),
+                    "accountType" to accountType,
+                    "amount" to amount,
+                    "submittedAt" to currentDate,
+                    "status" to "pending",
+                    "reviewedAt" to "",
+                    "rejectionReason" to ""
+                )
+                tx.set(withdrawalRef, withdrawalData)
+            }.await()
+
+            migratedHash?.let { appPreferences.saveWalletPin(it) }
+            appPreferences.updateUserStatus(appPreferences.userStatus.value, newBal, currentDate)
             Result.success(Unit)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -912,58 +942,89 @@ class UserRepository(
 
     /**
      * Instantly purchases and unlocks a course using the user's earned affiliate wallet balance.
+     * Executes balance check + deduction + bundle unlock atomically inside a Firestore transaction.
      */
     suspend fun purchaseCourseWithWalletBalance(
         packageType: String,
-        amount: Double
+        amount: Double,
+        enteredPin: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val email = appPreferences.userEmail.value.trim().lowercase()
             if (email.isBlank()) return@withContext Result.failure(Exception("অনুগ্রহ করে প্রথমে লগইন করুন"))
 
             val userRef = firestore.collection("users").document(email)
-            val userSnap = userRef.get().await()
-            val currentBal = userSnap.getDouble("balance") ?: appPreferences.userBalance.value
-
-            if (currentBal < amount) {
-                return@withContext Result.failure(Exception("পর্যাপ্ত ওয়ালেট ব্যালেন্স নেই (বর্তমান: ৳ $currentBal)"))
-            }
-
-            val newBal = currentBal - amount
             val currentDate = User.getCurrentFormattedDate()
             val normalizedPackage = packageType.trim().lowercase()
 
-            val existingBundles = (userSnap.get("unlockedBundles") as? List<*>)
-                ?.mapNotNull { it?.toString() }
-                ?.toMutableSet()
-                ?: appPreferences.unlockedBundles.value.toMutableSet()
+            var newBal = 0.0
+            var existingBundles = mutableSetOf<String>()
+            var userName = appPreferences.userName.value
+            var userPhone = ""
+            var referredBy = ""
+            var referralRewardPaid = false
+            var migratedHash: String? = null
 
-            if (normalizedPackage == "mega_bundle") {
-                existingBundles.addAll(listOf(
-                    "audiobook_bundle", "english_course", "japanese_course",
-                    "chinese_course", "german_course", "arabic_course",
-                    "korean_course", "urdu_course", "hindi_course",
-                    "quran_course", "regional_course", "mega_bundle"
-                ))
-            } else {
-                existingBundles.add(normalizedPackage)
-            }
+            firestore.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) throw Exception("ব্যবহারকারীর অ্যাকাউন্ট পাওয়া যায়নি")
 
-            userRef.update(
-                mapOf(
+                val firestorePin = (userSnap.getString("walletPin") ?: appPreferences.getWalletPin()).trim()
+                if (firestorePin.isNotBlank()) {
+                    if (!com.gigabyte.bookstore.data.util.WalletPinSecurity.verifyPin(enteredPin, firestorePin)) {
+                        throw Exception("ভুল ওয়ালেট পিন! আপনার ব্যালেন্স সুরক্ষায় লেনদেন বাতিল করা হয়েছে।")
+                    }
+                    if (com.gigabyte.bookstore.data.util.WalletPinSecurity.needsMigration(firestorePin)) {
+                        migratedHash = com.gigabyte.bookstore.data.util.WalletPinSecurity.hashPin(enteredPin)
+                    }
+                }
+
+                val currentBal = userSnap.getDouble("balance") ?: 0.0
+                if (currentBal < amount) {
+                    throw Exception("পর্যাপ্ত ওয়ালেট ব্যালেন্স নেই (বর্তমান: ৳ $currentBal)")
+                }
+
+                newBal = currentBal - amount
+                userName = userSnap.getString("name") ?: appPreferences.userName.value
+                userPhone = userSnap.getString("phone") ?: ""
+                referredBy = userSnap.getString("referredBy") ?: ""
+                referralRewardPaid = userSnap.getBoolean("referralRewardPaid") ?: false
+
+                val bundles = (userSnap.get("unlockedBundles") as? List<*>)
+                    ?.mapNotNull { it?.toString() }
+                    ?.toMutableSet()
+                    ?: appPreferences.unlockedBundles.value.toMutableSet()
+
+                if (normalizedPackage == "mega_bundle") {
+                    bundles.addAll(listOf(
+                        "audiobook_bundle", "english_course", "japanese_course",
+                        "chinese_course", "german_course", "arabic_course",
+                        "korean_course", "urdu_course", "hindi_course",
+                        "quran_course", "regional_course", "mega_bundle"
+                    ))
+                } else {
+                    bundles.add(normalizedPackage)
+                }
+                existingBundles = bundles
+
+                val updates = mutableMapOf<String, Any>(
                     "status" to "paid",
                     "balance" to newBal,
-                    "unlockedBundles" to existingBundles.toList(),
+                    "unlockedBundles" to bundles.toList(),
                     "lastLoginAt" to currentDate
                 )
-            ).await()
+                migratedHash?.let { updates["walletPin"] = it }
+                tx.update(userRef, updates)
+            }.await()
+
+            migratedHash?.let { appPreferences.saveWalletPin(it) }
 
             // Record as auto-approved wallet payment (canonical + legacy keys)
             val walletTrxId = "WALLET-" + System.currentTimeMillis()
             val paymentData = hashMapOf(
                 "email" to email,
-                "name" to (userSnap.getString("name") ?: appPreferences.userName.value),
-                "phone" to (userSnap.getString("phone") ?: ""),
+                "name" to userName,
+                "phone" to userPhone,
                 "method" to "WalletBalance",
                 "transactionId" to walletTrxId,
                 "paymentMethod" to "WalletBalance",
@@ -981,10 +1042,7 @@ class UserRepository(
             appPreferences.updateUserStatus("paid", newBal, currentDate)
             appPreferences.setUnlockedBundles(existingBundles)
 
-            // Reward referrer if applicable
-            val referredBy = userSnap.getString("referredBy") ?: ""
-            val referralRewardPaid = userSnap.getBoolean("referralRewardPaid") ?: false
-
+            // Reward referrer atomically if applicable
             if (referredBy.isNotBlank() && !referralRewardPaid) {
                 try {
                     var referrerDoc = firestore.collection("users").document(referredBy.lowercase()).get().await()
@@ -997,26 +1055,34 @@ class UserRepository(
 
                     if (referrerDoc.exists()) {
                         val refEmail = referrerDoc.getString("email") ?: referrerDoc.id
-                        val refCurrentBal = referrerDoc.getDouble("balance") ?: 0.0
                         val rewardAmount = appPreferences.getPricingConfig().getReferralBonus(packageType, amount)
-                        val updatedRefBal = refCurrentBal + rewardAmount
+                        var updatedRefBal = 0.0
+                        val credited = firestore.runTransaction { tx ->
+                            val latestUser = tx.get(userRef)
+                            if (latestUser.getBoolean("referralRewardPaid") == true) return@runTransaction false
+                            val latestRef = tx.get(referrerDoc.reference)
+                            val refCurrentBal = latestRef.getDouble("balance") ?: 0.0
+                            updatedRefBal = refCurrentBal + rewardAmount
+                            tx.update(referrerDoc.reference, "balance", updatedRefBal)
+                            tx.update(userRef, "referralRewardPaid", true)
+                            true
+                        }.await()
 
-                        referrerDoc.reference.update("balance", updatedRefBal).await()
-                        userRef.update("referralRewardPaid", true).await()
+                        if (credited) {
+                            val rewardMap = hashMapOf(
+                                "referrerEmail" to refEmail,
+                                "referrerCode" to (referrerDoc.getString("referralCode") ?: ""),
+                                "refereeEmail" to email,
+                                "refereeName" to userName,
+                                "amount" to rewardAmount,
+                                "paidAt" to currentDate,
+                                "status" to "rewarded"
+                            )
+                            firestore.collection("referral_rewards").add(rewardMap).await()
 
-                        val rewardMap = hashMapOf(
-                            "referrerEmail" to refEmail,
-                            "referrerCode" to (referrerDoc.getString("referralCode") ?: ""),
-                            "refereeEmail" to email,
-                            "refereeName" to (userSnap.getString("name") ?: appPreferences.userName.value),
-                            "amount" to rewardAmount,
-                            "paidAt" to currentDate,
-                            "status" to "rewarded"
-                        )
-                        firestore.collection("referral_rewards").add(rewardMap).await()
-
-                        if (appPreferences.userEmail.value.equals(refEmail, ignoreCase = true)) {
-                            appPreferences.updateUserStatus(appPreferences.userStatus.value, updatedRefBal, currentDate)
+                            if (appPreferences.userEmail.value.equals(refEmail, ignoreCase = true)) {
+                                appPreferences.updateUserStatus(appPreferences.userStatus.value, updatedRefBal, currentDate)
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -1032,22 +1098,23 @@ class UserRepository(
     }
 
     /**
-     * Sets or updates user's 4-digit Wallet Transaction PIN (stored as normal text).
+     * Sets or updates user's 4-digit Wallet Transaction PIN (stored as salted SHA-256 hash).
      */
     suspend fun setWalletPin(pin: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val email = appPreferences.userEmail.value.trim().lowercase()
             if (email.isBlank()) return@withContext Result.failure(Exception("অনুগ্রহ করে প্রথমে লগইন করুন"))
             val cleanPin = pin.trim()
-            if (cleanPin.length != 4 || !cleanPin.all { it.isDigit() }) {
+            if (!com.gigabyte.bookstore.data.util.WalletPinSecurity.isValidRawPin(cleanPin)) {
                 return@withContext Result.failure(Exception("ওয়ালেট পিন অবশ্যই ৪ ডিজিটের সংখ্যা হতে হবে"))
             }
 
+            val hashedPin = com.gigabyte.bookstore.data.util.WalletPinSecurity.hashPin(cleanPin)
             firestore.collection("users").document(email)
-                .update("walletPin", cleanPin)
+                .update("walletPin", hashedPin)
                 .await()
 
-            appPreferences.saveWalletPin(cleanPin)
+            appPreferences.saveWalletPin(hashedPin)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -1119,7 +1186,7 @@ class UserRepository(
             if (storedPin.isBlank()) {
                 return@withContext Result.failure(Exception("প্রথমে আপনার ৪-ডিজিটের ওয়ালেট পিন সেট করুন"))
             }
-            if (cleanPin != storedPin) {
+            if (!com.gigabyte.bookstore.data.util.WalletPinSecurity.verifyPin(cleanPin, storedPin)) {
                 return@withContext Result.failure(Exception("ভুল ওয়ালেট পিন! আপনার ব্যালেন্স সুরক্ষায় লেনদেন বাতিল করা হয়েছে।"))
             }
 
@@ -1147,8 +1214,13 @@ class UserRepository(
                 }
 
                 val firestorePin = buyerSnap.getString("walletPin") ?: storedPin
-                if (cleanPin != firestorePin) {
+                if (!com.gigabyte.bookstore.data.util.WalletPinSecurity.verifyPin(cleanPin, firestorePin)) {
                     throw Exception("ভুল ওয়ালেট পিন! লেনদেন বাতিল করা হয়েছে।")
+                }
+                if (com.gigabyte.bookstore.data.util.WalletPinSecurity.needsMigration(firestorePin)) {
+                    val hashed = com.gigabyte.bookstore.data.util.WalletPinSecurity.hashPin(cleanPin)
+                    transaction.update(buyerRef, "walletPin", hashed)
+                    appPreferences.saveWalletPin(hashed)
                 }
 
                 val currentBuyerBal = buyerSnap.getDouble("balance") ?: 0.0
@@ -1585,23 +1657,31 @@ class UserRepository(
                     }
                     if (referrerDoc.exists()) {
                         val refEmail = referrerDoc.getString("email") ?: referrerDoc.id
-                        val refCurrentBal = referrerDoc.getDouble("balance") ?: 0.0
                         val rewardAmount = appPreferences.getPricingConfig().getReferralBonus(packageType, amount)
-                        val updatedRefBal = refCurrentBal + rewardAmount
+                        var updatedRefBal = 0.0
+                        val credited = firestore.runTransaction { tx ->
+                            val latestUser = tx.get(userRef)
+                            if (latestUser.getBoolean("referralRewardPaid") == true) return@runTransaction false
+                            val latestRef = tx.get(referrerDoc.reference)
+                            val refCurrentBal = latestRef.getDouble("balance") ?: 0.0
+                            updatedRefBal = refCurrentBal + rewardAmount
+                            tx.update(referrerDoc.reference, "balance", updatedRefBal)
+                            tx.update(userRef, "referralRewardPaid", true)
+                            true
+                        }.await()
 
-                        referrerDoc.reference.update("balance", updatedRefBal).await()
-                        userRef.update("referralRewardPaid", true).await()
-
-                        val rewardMap = hashMapOf(
-                            "referrerEmail" to refEmail,
-                            "referrerCode" to (referrerDoc.getString("referralCode") ?: ""),
-                            "refereeEmail" to normalizedEmail,
-                            "refereeName" to (userSnap.getString("name") ?: ""),
-                            "amount" to rewardAmount,
-                            "paidAt" to currentDate,
-                            "status" to "rewarded"
-                        )
-                        firestore.collection("referral_rewards").add(rewardMap).await()
+                        if (credited) {
+                            val rewardMap = hashMapOf(
+                                "referrerEmail" to refEmail,
+                                "referrerCode" to (referrerDoc.getString("referralCode") ?: ""),
+                                "refereeEmail" to normalizedEmail,
+                                "refereeName" to (userSnap.getString("name") ?: ""),
+                                "amount" to rewardAmount,
+                                "paidAt" to currentDate,
+                                "status" to "rewarded"
+                            )
+                            firestore.collection("referral_rewards").add(rewardMap).await()
+                        }
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -1749,7 +1829,9 @@ class UserRepository(
                 "updatedAt" to currentDate,
                 "updatedBy" to adminEmail.trim().lowercase()
             )
-            firestore.collection("settings").document("pricing").set(data).await()
+            firestore.collection("settings").document("pricing")
+                .set(data, com.google.firebase.firestore.SetOptions.merge())
+                .await()
             val updated = config.copy(updatedAt = currentDate, updatedBy = adminEmail)
             appPreferences.savePricingConfig(updated)
             Result.success(Unit)
@@ -2122,11 +2204,12 @@ class UserRepository(
                 return@withContext Result.failure(Exception("প্রদত্ত ফোন নম্বরটি আপনার অ্যাকাউন্টের সাথে মিলছে না"))
             }
 
+            val hashedPin = com.gigabyte.bookstore.data.util.WalletPinSecurity.hashPin(cleanPin)
             firestore.collection("users").document(email)
-                .update("walletPin", cleanPin)
+                .update("walletPin", hashedPin)
                 .await()
 
-            appPreferences.saveWalletPin(cleanPin)
+            appPreferences.saveWalletPin(hashedPin)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

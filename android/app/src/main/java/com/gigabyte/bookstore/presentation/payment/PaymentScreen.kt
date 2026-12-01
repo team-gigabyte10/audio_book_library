@@ -1492,30 +1492,46 @@ fun PaymentScreen(
         }
 
         if (showWalletConfirmDialog) {
+            var selfWalletPinInput by remember { mutableStateOf("") }
+            val hasWalletPinConfigured = walletPin.isNotBlank()
             AlertDialog(
                 onDismissRequest = { if (!isWalletPurchasing) showWalletConfirmDialog = false },
                 title = {
                     Text("কোর্স ক্রয় নিশ্চিতকরন", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 },
                 text = {
-                    val annotatedText = buildAnnotatedString {
-                        append("আপনি কি নিশ্চিত যে আপনার রেফারেল ওয়ালেট ব্যালেন্স থেকে ")
-                        withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)) {
-                            append("৳${selectedPackage.price.toInt()}")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val annotatedText = buildAnnotatedString {
+                            append("আপনি কি নিশ্চিত যে আপনার রেফারেল ওয়ালেট ব্যালেন্স থেকে ")
+                            withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)) {
+                                append("৳${selectedPackage.price.toInt()}")
+                            }
+                            append(" দিয়ে ")
+                            withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF10B981), fontSize = 15.sp)) {
+                                append("‘${selectedPackage.title}’")
+                            }
+                            append(" কোর্সটি সাথে সাথে আনলক করতে চান?\n\n")
+                            append("বর্তমান ব্যালেন্স: ৳${"%.2f".format(userBalance)}\n")
+                            append("ক্রয়ের পর ব্যালেন্স: ৳${"%.2f".format(userBalance - selectedPackage.price)}")
                         }
-                        append(" দিয়ে ")
-                        withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF10B981), fontSize = 15.sp)) {
-                            append("‘${selectedPackage.title}’")
+                        Text(
+                            text = annotatedText,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp
+                        )
+                        if (hasWalletPinConfigured) {
+                            OutlinedTextField(
+                                value = selfWalletPinInput,
+                                onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) selfWalletPinInput = it },
+                                label = { Text("৪-ডিজিটের ওয়ালেট পিন (PIN)") },
+                                placeholder = { Text("****") },
+                                singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        append(" কোর্সটি সাথে সাথে আনলক করতে চান?\n\n")
-                        append("বর্তমান ব্যালেন্স: ৳${"%.2f".format(userBalance)}\n")
-                        append("ক্রয়ের পর ব্যালেন্স: ৳${"%.2f".format(userBalance - selectedPackage.price)}")
                     }
-                    Text(
-                        text = annotatedText,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp
-                    )
                 },
                 confirmButton = {
                     Button(
@@ -1524,7 +1540,8 @@ fun PaymentScreen(
                             scope.launch {
                                 val res = userRepository.purchaseCourseWithWalletBalance(
                                     packageType = selectedPackage.id,
-                                    amount = selectedPackage.price
+                                    amount = selectedPackage.price,
+                                    enteredPin = selfWalletPinInput
                                 )
                                 isWalletPurchasing = false
                                 showWalletConfirmDialog = false
@@ -1541,7 +1558,7 @@ fun PaymentScreen(
                                 }
                             }
                         },
-                        enabled = !isWalletPurchasing,
+                        enabled = !isWalletPurchasing && (!hasWalletPinConfigured || selfWalletPinInput.length == 4),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
                     ) {
                         if (isWalletPurchasing) {
@@ -1568,7 +1585,7 @@ fun PaymentScreen(
             val currentType = paymentTypes[selectedMethod] ?: "Personal"
             val currentLink = paymentLinks[selectedMethod].orEmpty().trim()
             val isMerchantLinkActive = currentType.equals("Merchant", ignoreCase = true) &&
-                (currentLink.startsWith("https://", ignoreCase = true) || currentLink.startsWith("http://", ignoreCase = true))
+                currentLink.startsWith("https://", ignoreCase = true)
 
             AlertDialog(
                 onDismissRequest = { if (!isSubmitting) showPaymentCheckoutDialog = false },
@@ -2462,8 +2479,42 @@ private fun resolveMerchantPaymentUrl(
         .replace("{package}", Uri.encode(packageId.trim()), ignoreCase = true)
 }
 
-private fun detectMerchantPaymentSuccess(url: String): Pair<Boolean, String> {
-    val lower = url.lowercase()
+private val TRUSTED_PAYMENT_GATEWAY_DOMAINS = setOf(
+    "bkash.com",
+    "bka.sh",
+    "mynagad.com",
+    "nagad.com.bd",
+    "sslcommerz.com",
+    "paystation.com.bd",
+    "dutchbanglabank.com",
+    "uddoktapay.com",
+    "piprapay.com",
+    "shurjopay.com.bd",
+    "aamarpay.com",
+    "ekpay.gov.bd",
+    "portwallet.com",
+    "stripe.com"
+)
+
+private fun isTrustedPaymentHost(callbackHost: String, checkoutHost: String?): Boolean {
+    val host = callbackHost.trim().lowercase()
+    if (host.isBlank()) return false
+    val initial = checkoutHost?.trim()?.lowercase().orEmpty()
+    if (initial.isNotBlank() && (host == initial || host.endsWith(".$initial") || initial.endsWith(".$host"))) {
+        return true
+    }
+    return TRUSTED_PAYMENT_GATEWAY_DOMAINS.any { domain ->
+        host == domain || host.endsWith(".$domain")
+    }
+}
+
+private fun detectMerchantPaymentSuccess(url: String, initialCheckoutUrl: String): Pair<Boolean, String> {
+    val trimmed = url.trim()
+    val lower = trimmed.lowercase()
+    // Enforce HTTPS and never fire on the initial checkout URL itself
+    if (!lower.startsWith("https://")) return Pair(false, "")
+    if (trimmed.equals(initialCheckoutUrl.trim(), ignoreCase = true)) return Pair(false, "")
+
     // Strictly reject failure / cancel / error URLs
     if (
         lower.contains("status=fail") ||
@@ -2480,17 +2531,23 @@ private fun detectMerchantPaymentSuccess(url: String): Pair<Boolean, String> {
         return Pair(false, "")
     }
 
-    val uri = runCatching { Uri.parse(url) }.getOrNull()
+    val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return Pair(false, "")
+    val initialHost = runCatching { Uri.parse(initialCheckoutUrl.trim()).host }.getOrNull()
+    val callbackHost = uri.host.orEmpty()
+    if (!isTrustedPaymentHost(callbackHost, initialHost)) {
+        return Pair(false, "")
+    }
+
     val statusParam = (
-        uri?.getQueryParameter("status")
-            ?: uri?.getQueryParameter("payment_status")
-            ?: uri?.getQueryParameter("payment")
-            ?: uri?.getQueryParameter("result")
-            ?: uri?.getQueryParameter("trx_status")
+        uri.getQueryParameter("status")
+            ?: uri.getQueryParameter("payment_status")
+            ?: uri.getQueryParameter("payment")
+            ?: uri.getQueryParameter("result")
+            ?: uri.getQueryParameter("trx_status")
             ?: ""
     ).lowercase()
 
-    val pathLower = uri?.path?.lowercase().orEmpty()
+    val pathLower = uri.path?.lowercase().orEmpty()
     val isSuccess = statusParam in setOf("success", "completed", "paid", "approved", "valid") ||
         pathLower.endsWith("/success") ||
         pathLower.contains("/payment/success") ||
@@ -2500,14 +2557,14 @@ private fun detectMerchantPaymentSuccess(url: String): Pair<Boolean, String> {
     if (!isSuccess) return Pair(false, "")
 
     val extractedTrx = (
-        uri?.getQueryParameter("trxID")
-            ?: uri?.getQueryParameter("trxId")
-            ?: uri?.getQueryParameter("trx_id")
-            ?: uri?.getQueryParameter("transaction_id")
-            ?: uri?.getQueryParameter("tran_id")
-            ?: uri?.getQueryParameter("paymentID")
-            ?: uri?.getQueryParameter("invoice_id")
-            ?: uri?.getQueryParameter("order_id")
+        uri.getQueryParameter("trxID")
+            ?: uri.getQueryParameter("trxId")
+            ?: uri.getQueryParameter("trx_id")
+            ?: uri.getQueryParameter("transaction_id")
+            ?: uri.getQueryParameter("tran_id")
+            ?: uri.getQueryParameter("paymentID")
+            ?: uri.getQueryParameter("invoice_id")
+            ?: uri.getQueryParameter("order_id")
             ?: ""
     ).trim()
 
@@ -2546,7 +2603,7 @@ private fun MerchantPaymentWebViewDialog(
 
     fun inspectUrl(url: String?): Boolean {
         if (url.isNullOrBlank() || callbackTriggered) return false
-        val (isSuccess, trxId) = detectMerchantPaymentSuccess(url)
+        val (isSuccess, trxId) = detectMerchantPaymentSuccess(url, checkoutUrl)
         if (isSuccess) {
             callbackTriggered = true
             onPaymentSuccess(trxId, url)

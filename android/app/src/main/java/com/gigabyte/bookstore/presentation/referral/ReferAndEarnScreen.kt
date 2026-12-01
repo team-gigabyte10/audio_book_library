@@ -240,8 +240,8 @@ fun ReferAndEarnScreen(
                     minWithdrawal = pricingConfig.minWithdrawalAmount,
                     isSubmitting = isWithdrawing,
                     onDismiss = { showWithdrawDialog = false },
-                    onSubmit = { method: String, account: String, type: String, amount: Double ->
-                        viewModel.requestWithdrawal(method, account, type, amount)
+                    onSubmit = { method: String, account: String, type: String, amount: Double, pin: String ->
+                        viewModel.requestWithdrawal(method, account, type, amount, pin)
                         showWithdrawDialog = false
                     }
                 )
@@ -963,15 +963,17 @@ private fun ReferralWithdrawDialog(
     minWithdrawal: Double = 100.0,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (method: String, account: String, type: String, amount: Double) -> Unit
+    onSubmit: (method: String, account: String, type: String, amount: Double, pin: String) -> Unit
 ) {
     var selectedMethod by remember { mutableStateOf("bKash") }
     var accountNumber by remember { mutableStateOf("") }
     var accountType by remember { mutableStateOf("personal") }
     var amountText by remember { mutableStateOf(if (currentBalance >= minWithdrawal) currentBalance.toInt().toString() else minWithdrawal.toInt().toString()) }
+    var pinInput by remember { mutableStateOf("") }
 
     val amount = amountText.toDoubleOrNull() ?: 0.0
     val isAmountValid = amount >= minWithdrawal && amount <= currentBalance
+    val isPinValid = pinInput.length == 4 && pinInput.all { it.isDigit() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1044,14 +1046,25 @@ private fun ReferralWithdrawDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinInput = it },
+                    label = { Text("৪-ডিজিটের ওয়ালেট পিন (PIN)") },
+                    placeholder = { Text("****") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onSubmit(selectedMethod, accountNumber, accountType, amount)
+                    onSubmit(selectedMethod, accountNumber, accountType, amount, pinInput)
                 },
-                enabled = !isSubmitting && accountNumber.length >= 11 && isAmountValid
+                enabled = !isSubmitting && accountNumber.length >= 11 && isAmountValid && isPinValid
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)

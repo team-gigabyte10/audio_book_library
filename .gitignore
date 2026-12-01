@@ -26,7 +26,9 @@ frontend/data/temp/
 *.apk
 *.aab
 local.properties
+keystore.properties
 *.keystore
+*.jks
 
 # IDE & OS files
 .idea/

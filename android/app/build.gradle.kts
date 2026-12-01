@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -25,11 +26,17 @@ android {
 
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val ksPropsFile = file("${rootDir}/keystore.properties")
+      val ksProps = Properties().apply {
+        if (ksPropsFile.exists()) ksPropsFile.inputStream().use { load(it) }
+      }
+      val keystorePath = System.getenv("KEYSTORE_PATH")
+        ?: ksProps.getProperty("storeFile")?.let { "${rootDir}/$it" }
+        ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD") ?: "bookstore123"
-      keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: "bookstore123"
+      storePassword = System.getenv("STORE_PASSWORD") ?: ksProps.getProperty("storePassword") ?: ""
+      keyAlias = System.getenv("KEY_ALIAS") ?: ksProps.getProperty("keyAlias") ?: ""
+      keyPassword = System.getenv("KEY_PASSWORD") ?: ksProps.getProperty("keyPassword") ?: ""
     }
     create("debugConfig") {
       val projectKeystore = file("${rootDir}/debug.keystore")
@@ -131,7 +138,7 @@ dependencies {
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
   implementation(libs.firebase.appcheck.recaptcha)
-  implementation(libs.firebase.appcheck.debug)
+  debugImplementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)

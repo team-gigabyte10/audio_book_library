@@ -68,7 +68,8 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
         method: String,
         accountNumber: String,
         accountType: String,
-        amount: Double
+        amount: Double,
+        enteredPin: String = ""
     ) {
         if (accountNumber.isBlank() || accountNumber.length < 11) {
             _actionMessage.value = "অনুগ্রহ করে সঠিক মোবাইল ব্যাংকিং নম্বর দিন।"
@@ -87,7 +88,8 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
                 method = method,
                 accountNumber = accountNumber,
                 accountType = accountType,
-                amount = amount
+                amount = amount,
+                enteredPin = enteredPin
             )
 
             _isWithdrawing.value = false

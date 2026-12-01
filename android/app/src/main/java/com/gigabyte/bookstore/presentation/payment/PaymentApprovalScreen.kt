@@ -2067,16 +2067,16 @@ private fun AdminPaymentNumbersDialog(
                         errorMessage = "বিকাশ, নগদ ও রকেটের তিনটি নম্বরই পূরণ করুন।"
                         return@Button
                     }
-                    if (bkashType == "Merchant" && !(bUrl.startsWith("https://") || bUrl.startsWith("http://"))) {
-                        errorMessage = "বিকাশ Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                    if (bkashType == "Merchant" && !bUrl.startsWith("https://", ignoreCase = true)) {
+                        errorMessage = "বিকাশ Merchant-এর জন্য নিরাপদ HTTPS পেমেন্ট লিংক (https://...) দিন।"
                         return@Button
                     }
-                    if (nagadType == "Merchant" && !(nUrl.startsWith("https://") || nUrl.startsWith("http://"))) {
-                        errorMessage = "নগদ Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                    if (nagadType == "Merchant" && !nUrl.startsWith("https://", ignoreCase = true)) {
+                        errorMessage = "নগদ Merchant-এর জন্য নিরাপদ HTTPS পেমেন্ট লিংক (https://...) দিন।"
                         return@Button
                     }
-                    if (rocketType == "Merchant" && !(rUrl.startsWith("https://") || rUrl.startsWith("http://"))) {
-                        errorMessage = "রকেট Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                    if (rocketType == "Merchant" && !rUrl.startsWith("https://", ignoreCase = true)) {
+                        errorMessage = "রকেট Merchant-এর জন্য নিরাপদ HTTPS পেমেন্ট লিংক (https://...) দিন।"
                         return@Button
                     }
 

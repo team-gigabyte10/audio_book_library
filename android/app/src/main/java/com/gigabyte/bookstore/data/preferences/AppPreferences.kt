@@ -233,6 +233,8 @@ class AppPreferences(context: Context) {
         private const val KEY_LIVE_TRANSLATE_TRIAL_START_TIME = "live_translate_trial_start_time"
         private const val KEY_PRICE_MEGA_BUNDLE = "price_mega_bundle"
         private const val KEY_PRICE_SINGLE_COURSE = "price_single_course"
+        private const val KEY_PACKAGE_PRICES_MAP = "package_prices_map"
+        private const val KEY_UPDATE_FEATURES_LIST = "update_features_list"
         private const val KEY_BONUS_BUNDLE_REFERRAL = "bonus_bundle_referral"
         private const val KEY_BONUS_SINGLE_REFERRAL = "bonus_single_referral"
         private const val KEY_MIN_WITHDRAWAL_AMOUNT = "min_withdrawal_amount"
@@ -579,6 +581,27 @@ class AppPreferences(context: Context) {
     // -------------------------------------------------------------
     // App Pricing & Referral Bonuses (Controlled via Firebase Firestore)
     // -------------------------------------------------------------
+    private fun parsePackagePrices(raw: String?): Map<String, Double> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split("|").mapNotNull { entry ->
+            val parts = entry.split("=")
+            if (parts.size == 2) {
+                val key = parts[0].trim()
+                val value = parts[1].trim().toDoubleOrNull()
+                if (key.isNotBlank() && value != null) key to value else null
+            } else null
+        }.toMap()
+    }
+
+    private fun serializePackagePrices(map: Map<String, Double>): String =
+        map.entries.joinToString("|") { (k, v) -> "${k.trim()}=$v" }
+
+    private fun parseUpdateFeatures(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return AppPricingConfig.DEFAULT_UPDATE_FEATURES
+        return raw.split("\u001F").map { it.trim() }.filter { it.isNotBlank() }
+            .ifEmpty { AppPricingConfig.DEFAULT_UPDATE_FEATURES }
+    }
+
     private val _pricingConfig = MutableStateFlow(
         AppPricingConfig(
             megaBundlePrice = prefs.getFloat(KEY_PRICE_MEGA_BUNDLE, 300f).toDouble(),
@@ -586,6 +609,7 @@ class AppPreferences(context: Context) {
             bundleReferralBonus = prefs.getFloat(KEY_BONUS_BUNDLE_REFERRAL, 40f).toDouble(),
             singleReferralBonus = prefs.getFloat(KEY_BONUS_SINGLE_REFERRAL, 20f).toDouble(),
             minWithdrawalAmount = prefs.getFloat(KEY_MIN_WITHDRAWAL_AMOUNT, 100f).toDouble(),
+            packagePrices = parsePackagePrices(prefs.getString(KEY_PACKAGE_PRICES_MAP, null)),
             referralMessageTemplate = prefs.getString(KEY_REFERRAL_MESSAGE_TEMPLATE, "") ?: "",
             playStoreAppTitle = prefs.getString(KEY_PLAY_STORE_APP_TITLE, AppPricingConfig.DEFAULT_PLAY_STORE_TITLE) ?: AppPricingConfig.DEFAULT_PLAY_STORE_TITLE,
             playStoreAppUrl = prefs.getString(KEY_PLAY_STORE_APP_URL, AppPricingConfig.DEFAULT_PLAY_STORE_URL) ?: AppPricingConfig.DEFAULT_PLAY_STORE_URL,
@@ -594,7 +618,8 @@ class AppPreferences(context: Context) {
             latestVersionName = prefs.getString(KEY_LATEST_VERSION_NAME, com.gigabyte.bookstore.BuildConfig.VERSION_NAME) ?: com.gigabyte.bookstore.BuildConfig.VERSION_NAME,
             isForceUpdateRequired = prefs.getBoolean(KEY_FORCE_UPDATE_REQUIRED, false),
             updateTitle = prefs.getString(KEY_UPDATE_TITLE, AppPricingConfig.DEFAULT_UPDATE_TITLE) ?: AppPricingConfig.DEFAULT_UPDATE_TITLE,
-            updateMessage = prefs.getString(KEY_UPDATE_MESSAGE, AppPricingConfig.DEFAULT_UPDATE_MESSAGE) ?: AppPricingConfig.DEFAULT_UPDATE_MESSAGE
+            updateMessage = prefs.getString(KEY_UPDATE_MESSAGE, AppPricingConfig.DEFAULT_UPDATE_MESSAGE) ?: AppPricingConfig.DEFAULT_UPDATE_MESSAGE,
+            updateFeatures = parseUpdateFeatures(prefs.getString(KEY_UPDATE_FEATURES_LIST, null))
         )
     )
     val pricingConfig: StateFlow<AppPricingConfig> = _pricingConfig.asStateFlow()
@@ -608,6 +633,7 @@ class AppPreferences(context: Context) {
             .putFloat(KEY_BONUS_BUNDLE_REFERRAL, config.bundleReferralBonus.toFloat())
             .putFloat(KEY_BONUS_SINGLE_REFERRAL, config.singleReferralBonus.toFloat())
             .putFloat(KEY_MIN_WITHDRAWAL_AMOUNT, config.minWithdrawalAmount.toFloat())
+            .putString(KEY_PACKAGE_PRICES_MAP, serializePackagePrices(config.packagePrices))
             .putString(KEY_REFERRAL_MESSAGE_TEMPLATE, config.referralMessageTemplate)
             .putString(KEY_PLAY_STORE_APP_TITLE, config.playStoreAppTitle)
             .putString(KEY_PLAY_STORE_APP_URL, config.playStoreAppUrl)
@@ -617,6 +643,7 @@ class AppPreferences(context: Context) {
             .putBoolean(KEY_FORCE_UPDATE_REQUIRED, config.isForceUpdateRequired)
             .putString(KEY_UPDATE_TITLE, config.updateTitle)
             .putString(KEY_UPDATE_MESSAGE, config.updateMessage)
+            .putString(KEY_UPDATE_FEATURES_LIST, config.updateFeatures.joinToString("\u001F"))
             .apply()
         _pricingConfig.value = config
     }
