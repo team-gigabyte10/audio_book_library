@@ -958,5 +958,28 @@ class AppPreferences(context: Context) {
             .putInt("reader_last_offset_$bookId", offset.coerceAtLeast(0))
             .apply()
     }
+
+    fun getLastBooksCatalogSyncTime(): Long {
+        return prefs.getLong("last_books_catalog_sync_time", 0L)
+    }
+
+    fun setLastBooksCatalogSyncTime(timeMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("last_books_catalog_sync_time", timeMs).apply()
+    }
+
+    fun getLastHomeCatalogSyncTime(): Long {
+        return prefs.getLong("last_home_catalog_sync_time", 0L)
+    }
+
+    fun setLastHomeCatalogSyncTime(timeMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("last_home_catalog_sync_time", timeMs).apply()
+    }
+
+    fun clearCatalogSyncTimestamps() {
+        prefs.edit()
+            .remove("last_books_catalog_sync_time")
+            .remove("last_home_catalog_sync_time")
+            .apply()
+    }
 }
 

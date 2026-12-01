@@ -157,18 +157,29 @@ class BookDetailsViewModel(
     }
 
     private fun loadBookDetails() {
-        // 1. Immediately populate from cachedBooks so the UI NEVER hangs on loading
+        // 1. Immediately populate from cachedBooks + permanent local cover so UI renders instantaneously offline
         val cached = syncManager.cachedBooks.value.find { it.id == bookId || it.slug == bookId }
+        val diskCover = syncManager.getLocalCoverFile(bookId)?.absolutePath
         if (cached != null) {
             _book.value = Book(
                 id = cached.id,
                 title = cached.title,
                 author = cached.author,
                 filePath = cached.localSummaryPath ?: cached.localFullBookPath ?: "",
-                coverPath = cached.localCoverPath ?: cached.coverUrl,
+                coverPath = diskCover ?: cached.localCoverPath ?: cached.coverUrl,
                 chapterCount = 1,
                 description = cached.subtitle ?: cached.tagline
             )
+        }
+
+        // Save cover locally as compressed WebP ONCE if missing on disk
+        if (diskCover == null && cached != null && (!cached.coverUrl.isNullOrBlank() || !cached.coverPath.isNullOrBlank())) {
+            viewModelScope.launch {
+                val savedCover = syncManager.ensureCoverSavedLocally(cached.id, cached.coverUrl, cached.coverPath)
+                if (savedCover != null) {
+                    _book.value = _book.value?.copy(coverPath = savedCover.absolutePath)
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -176,7 +187,8 @@ class BookDetailsViewModel(
             var local = repository.getBookById(bookId)
             var chaps = repository.getChaptersForBookSync(bookId)
             if (local != null) {
-                _book.value = local
+                val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: local.coverPath
+                _book.value = if (bestCover != local.coverPath) local.copy(coverPath = bestCover) else local
                 if (chaps.isNotEmpty()) {
                     _chapters.value = chaps
                 }
@@ -194,12 +206,14 @@ class BookDetailsViewModel(
             if (existingFile != null && (local == null || chaps.isEmpty() || local.filePath.isBlank())) {
                 val isFull = existingFile == fullFile
                 val defaultTitle = cached?.title ?: local?.title ?: bookId
+                val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath
+                    ?: cached?.localCoverPath ?: cached?.coverUrl ?: local?.coverPath
                 val imported = repository.importDownloadedBook(
                     file = existingFile,
                     bookId = bookId,
                     title = if (isFull) "$defaultTitle (সম্পূর্ণ)" else defaultTitle,
                     author = cached?.author ?: local?.author,
-                    coverPath = cached?.localCoverPath ?: cached?.coverUrl ?: local?.coverPath
+                    coverPath = bestCover
                 )
                 if (imported != null) {
                     _book.value = imported
@@ -207,7 +221,7 @@ class BookDetailsViewModel(
                 }
             }
 
-            // If still null, try Firestore with a 1500ms timeout
+            // If still null (not in local catalog, Room, or disk), try Firestore with a 1500ms timeout
             if (_book.value == null) {
                 try {
                     val doc = withTimeoutOrNull(1500L) {
@@ -218,12 +232,13 @@ class BookDetailsViewModel(
                         val author = doc.getString("author")
                         val coverUrl = doc.getString("coverUrl")
                         val subtitle = doc.getString("subtitle")
+                        val savedCover = syncManager.ensureCoverSavedLocally(doc.id, coverUrl, doc.getString("coverPath"))
                         _book.value = Book(
                             id = doc.id,
                             title = title,
                             author = author,
                             filePath = "",
-                            coverPath = coverUrl,
+                            coverPath = savedCover?.absolutePath ?: coverUrl,
                             chapterCount = 1,
                             description = subtitle
                         )
@@ -240,7 +255,7 @@ class BookDetailsViewModel(
                     title = cached?.title ?: bookId,
                     author = cached?.author,
                     filePath = existingFile.absolutePath,
-                    coverPath = cached?.localCoverPath ?: cached?.coverUrl,
+                    coverPath = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: cached?.localCoverPath ?: cached?.coverUrl,
                     chapterCount = _chapters.value.size.coerceAtLeast(1),
                     description = cached?.subtitle ?: ""
                 )
@@ -258,7 +273,8 @@ class BookDetailsViewModel(
             }
 
             if (localBook != null) {
-                _book.value = localBook
+                val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: localBook.coverPath
+                _book.value = if (bestCover != localBook.coverPath) localBook.copy(coverPath = bestCover) else localBook
                 _chapters.value = chapList
             }
             checkLocalFiles()
@@ -279,59 +295,31 @@ class BookDetailsViewModel(
             return@withContext Pair(_remotePdfUrl.value, _remotePdfPath.value)
         }
 
-        // 1. Check in cachedBooks
+        // 1. Check in local cachedBooks — if book is already in local catalog, NEVER hit Firestore again
         val cached = syncManager.cachedBooks.value.find {
             it.id == bookId ||
             it.slug == bookId ||
             (_book.value?.title != null && it.title.equals(_book.value?.title, ignoreCase = true))
         }
-        val cachedUrl = cached?.pdfUrl ?: cached?.pdfDriveUrl
-        if (cached != null && (!cachedUrl.isNullOrBlank() || !cached.pdfPath.isNullOrBlank())) {
-            _remotePdfUrl.value = cachedUrl
-            _remotePdfPath.value = cached.pdfPath
+        if (cached != null) {
+            val cachedUrl = cached.pdfUrl ?: cached.pdfDriveUrl
+            if (!cachedUrl.isNullOrBlank()) _remotePdfUrl.value = cachedUrl
+            if (!cached.pdfPath.isNullOrBlank()) _remotePdfPath.value = cached.pdfPath
             return@withContext Pair(cachedUrl, cached.pdfPath)
         }
 
-        // 2. Query Firestore directly
+        // 2. Fallback: Only query Firestore if book was not found in local catalog at all
         try {
-            // Direct by ID
-            val doc = firestore.collection("books").document(bookId).get().await()
-            if (doc.exists()) {
+            val doc = withTimeoutOrNull(2000L) {
+                firestore.collection("books").document(bookId).get().await()
+            }
+            if (doc != null && doc.exists()) {
                 val url = doc.getString("pdfUrl") ?: doc.getString("pdfDriveUrl")
                 val path = doc.getString("pdfPath")
                 if (!url.isNullOrBlank() || !path.isNullOrBlank()) {
                     _remotePdfUrl.value = url
                     _remotePdfPath.value = path
                     return@withContext Pair(url, path)
-                }
-            }
-
-            // Query by slug
-            val bySlug = firestore.collection("books").whereEqualTo("slug", bookId).get().await()
-            val slugDoc = bySlug.documents.firstOrNull()
-            if (slugDoc != null) {
-                val url = slugDoc.getString("pdfUrl") ?: slugDoc.getString("pdfDriveUrl")
-                val path = slugDoc.getString("pdfPath")
-                if (!url.isNullOrBlank() || !path.isNullOrBlank()) {
-                    _remotePdfUrl.value = url
-                    _remotePdfPath.value = path
-                    return@withContext Pair(url, path)
-                }
-            }
-
-            // Query by title
-            val currentTitle = _book.value?.title
-            if (!currentTitle.isNullOrBlank()) {
-                val byTitle = firestore.collection("books").whereEqualTo("title", currentTitle).get().await()
-                val titleDoc = byTitle.documents.firstOrNull()
-                if (titleDoc != null) {
-                    val url = titleDoc.getString("pdfUrl") ?: titleDoc.getString("pdfDriveUrl")
-                    val path = titleDoc.getString("pdfPath")
-                    if (!url.isNullOrBlank() || !path.isNullOrBlank()) {
-                        _remotePdfUrl.value = url
-                        _remotePdfPath.value = path
-                        return@withContext Pair(url, path)
-                    }
                 }
             }
         } catch (e: Exception) {
@@ -438,40 +426,46 @@ class BookDetailsViewModel(
             return
         }
 
-        // 2. Offline Fallback: If full file does NOT exist, check if summary file exists!
-        // In many books, the summary file contains the entire book or all available chapters.
         val summaryFile = File(booksDir, "${bookId}_summary.md")
-        if (summaryFile.exists() && summaryFile.length() > 0) {
+        val cached = syncManager.cachedBooks.value.find { it.id == bookId || it.slug == bookId }
+        val hasDistinctFullRemote = cached != null && (
+            (!cached.fullBookMdUrl.isNullOrBlank() && cached.fullBookMdUrl != cached.summaryMdUrl) ||
+                (!cached.fullBookMdPath.isNullOrBlank() && cached.fullBookMdPath != cached.summaryMdPath)
+            )
+
+        // 2. If there is no separate full-book file in catalog and summary exists locally, open immediately offline
+        if (!hasDistinctFullRemote && summaryFile.exists() && summaryFile.length() > 0) {
             viewModelScope.launch {
                 val currentBook = _book.value
+                val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: currentBook?.coverPath
                 repository.importDownloadedBook(
                     file = summaryFile,
                     bookId = bookId,
                     title = currentBook?.title ?: "বই",
                     author = currentBook?.author,
-                    coverPath = currentBook?.coverPath
+                    coverPath = bestCover
                 )
                 repository.importDownloadedBook(
                     file = summaryFile,
                     bookId = fullBookId,
                     title = if (currentBook != null) "${currentBook.title} (সম্পূর্ণ)" else "সম্পূর্ণ বই",
                     author = currentBook?.author,
-                    coverPath = currentBook?.coverPath
+                    coverPath = bestCover
                 )
                 onSuccess(fullBookId)
             }
             return
         }
 
-        // 3. Neither file exists on disk: Attempt download if online, with safe timeout and clear offline error
+        // 3. Download full book ONCE if online; gracefully fall back to local summary if offline
         viewModelScope.launch {
             _isDownloadingFullBook.value = true
             try {
-                val cached = syncManager.cachedBooks.value.find { it.id == bookId || it.slug == bookId }
                 var fullUrl = cached?.fullBookMdUrl
                 var fullPath = cached?.fullBookMdPath
 
-                if (fullUrl.isNullOrBlank() && fullPath.isNullOrBlank()) {
+                // Only query Firestore if book was not in local catalog at all
+                if (cached == null && fullUrl.isNullOrBlank() && fullPath.isNullOrBlank()) {
                     val doc = withTimeoutOrNull(2500L) {
                         firestore.collection("books").document(bookId).get().await()
                     }
@@ -481,36 +475,52 @@ class BookDetailsViewModel(
                     }
                 }
 
-                if (fullUrl.isNullOrBlank() && fullPath.isNullOrBlank()) {
-                    _isDownloadingFullBook.value = false
-                    onError("বইটি অফলাইনে পড়ার জন্য পূর্বে ডাউনলোড করা থাকতে হবে। সম্পূর্ণ সংস্করণ অনলাইনে উপলব্ধ নেই বা ইন্টারনেট সংযোগ নেই।")
-                    return@launch
+                val downloadSuccess = if (!fullUrl.isNullOrBlank() || !fullPath.isNullOrBlank()) {
+                    syncManager.downloadMarkdownFile(
+                        url = fullUrl,
+                        storagePath = fullPath,
+                        destination = fullFile
+                    )
+                } else {
+                    false
                 }
-
-                val downloadSuccess = syncManager.downloadMarkdownFile(
-                    url = fullUrl,
-                    storagePath = fullPath,
-                    destination = fullFile
-                )
 
                 _isDownloadingFullBook.value = false
                 if (downloadSuccess && fullFile.exists() && fullFile.length() > 0) {
                     _isFullBookDownloaded.value = true
                     val currentBook = _book.value
+                    val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: currentBook?.coverPath
                     repository.importDownloadedBook(
                         file = fullFile,
                         bookId = fullBookId,
                         title = if (currentBook != null) "${currentBook.title} (সম্পূর্ণ)" else "সম্পূর্ণ বই",
                         author = currentBook?.author,
-                        coverPath = currentBook?.coverPath
+                        coverPath = bestCover
+                    )
+                    syncManager.updateCachedBooks(syncManager.cachedBooks.value)
+                    onSuccess(fullBookId)
+                } else if (summaryFile.exists() && summaryFile.length() > 0) {
+                    // Offline fallback to local summary file
+                    val currentBook = _book.value
+                    val bestCover = syncManager.getLocalCoverFile(bookId)?.absolutePath ?: currentBook?.coverPath
+                    repository.importDownloadedBook(
+                        file = summaryFile,
+                        bookId = fullBookId,
+                        title = if (currentBook != null) "${currentBook.title} (সম্পূর্ণ)" else "সম্পূর্ণ বই",
+                        author = currentBook?.author,
+                        coverPath = bestCover
                     )
                     onSuccess(fullBookId)
                 } else {
-                    onError("সম্পূর্ণ বই ডাউনলোড করা সম্ভব হয়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করুন।")
+                    onError("বইটি অফলাইনে পড়ার জন্য পূর্বে ডাউনলোড করা থাকতে হবে। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করুন।")
                 }
             } catch (e: Exception) {
                 _isDownloadingFullBook.value = false
-                onError("বইটি অফলাইনে পড়ার জন্য পূর্বে ডাউনলোড করা থাকতে হবে। অনুগ্রহ করে ইন্টারনেট সংযোগ চালু করুন।")
+                if (summaryFile.exists() && summaryFile.length() > 0) {
+                    onSuccess(fullBookId)
+                } else {
+                    onError("বইটি অফলাইনে পড়ার জন্য পূর্বে ডাউনলোড করা থাকতে হবে। অনুগ্রহ করে ইন্টারনেট সংযোগ চালু করুন।")
+                }
             }
         }
     }

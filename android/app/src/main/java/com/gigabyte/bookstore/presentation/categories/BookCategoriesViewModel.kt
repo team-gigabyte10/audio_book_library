@@ -63,12 +63,31 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private fun startRealtimeSync() {
-        // 1. Initial immediate offline/cache load so UI renders instantly without waiting for network
+        // 1. Observe BookSyncManager.cachedBooks so UI renders instantly from disk and reacts as WebP covers finish saving
+        viewModelScope.launch {
+            app.syncManager.cachedBooks.collect { syncedBooks ->
+                if (syncedBooks.isNotEmpty()) {
+                    _allBooks.value = syncedBooks
+                }
+            }
+        }
+
+        // 2. Local-First load + 24h TTL Firestore sync (eliminates continuous real-time listeners & repeated reads)
         viewModelScope.launch {
             try {
+                // Load bundles from local disk cache immediately
+                val cachedBundles = app.syncManager.homeCatalogCache.loadBundles()
+                if (cachedBundles.isNotEmpty()) {
+                    _bundles.value = cachedBundles
+                }
+
+                // Load books from disk/memory cache immediately
                 var cached = app.syncManager.cachedBooks.value
                 if (cached.isEmpty()) {
                     cached = app.syncManager.loadCatalogFromDisk()
+                    if (cached.isNotEmpty()) {
+                        app.syncManager.updateCachedBooks(cached, persist = false)
+                    }
                 }
                 if (cached.isNotEmpty()) {
                     _allBooks.value = cached
@@ -81,9 +100,31 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
                                 title = entity.title,
                                 author = entity.author,
                                 coverPath = entity.coverPath,
+                                localCoverPath = app.syncManager.getLocalCoverFile(entity.id)?.absolutePath,
                                 category = "সাধারণ"
                             )
                         }
+                    }
+                }
+
+                // Only fetch from Firestore if 24h TTL expired or local cache is empty
+                val needBooksSync = !app.syncManager.isBooksCatalogFresh() || _allBooks.value.isEmpty()
+                if (needBooksSync) {
+                    val synced = app.syncManager.syncBooksForUser(userStatus.value, forceRefresh = false)
+                    if (synced.isNotEmpty()) {
+                        _allBooks.value = synced
+                    }
+                } else {
+                    // Ensure any missing book covers are cached locally as WebP (0 network calls if already saved)
+                    app.syncManager.prefetchMissingCovers(_allBooks.value)
+                }
+
+                val needBundlesSync = !app.syncManager.isHomeCatalogFresh() || _bundles.value.isEmpty()
+                if (needBundlesSync) {
+                    val freshBundles = homeRepository.getAudioBundles()
+                    if (freshBundles.isNotEmpty()) {
+                        _bundles.value = freshBundles
+                        app.syncManager.homeCatalogCache.saveBundles(freshBundles)
                     }
                 }
             } catch (e: Exception) {
@@ -91,26 +132,7 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
             }
         }
 
-        // 2. Real-time Firestore Bundle listener
-        viewModelScope.launch {
-            homeRepository.listenToAudioBundles().collect { bundles ->
-                if (bundles.isNotEmpty()) {
-                    _bundles.value = bundles
-                }
-            }
-        }
-
-        // 3. Real-time Firestore Books listener
-        viewModelScope.launch {
-            homeRepository.listenToAllBooks().collect { books ->
-                if (books.isNotEmpty()) {
-                    _allBooks.value = books
-                    app.syncManager.updateCachedBooks(books)
-                }
-            }
-        }
-
-        // 4. Reactive State Combination: recomputes categories, filter chips, counts and unlock state whenever any stream changes
+        // 3. Reactive State Combination: recomputes categories, filter chips, counts and unlock state whenever any stream changes
         viewModelScope.launch {
             combine(
                 _bundles,
@@ -209,9 +231,14 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             try {
                 val freshBundles = homeRepository.getAudioBundles()
-                if (freshBundles.isNotEmpty()) _bundles.value = freshBundles
-                val freshBooks = homeRepository.getAllBooks()
-                if (freshBooks.isNotEmpty()) _allBooks.value = freshBooks
+                if (freshBundles.isNotEmpty()) {
+                    _bundles.value = freshBundles
+                    app.syncManager.homeCatalogCache.saveBundles(freshBundles)
+                }
+                val freshBooks = app.syncManager.syncBooksForUser(userStatus.value, forceRefresh = true)
+                if (freshBooks.isNotEmpty()) {
+                    _allBooks.value = freshBooks
+                }
             } catch (e: Exception) {
                 _errorMessage.value = e.message
             }

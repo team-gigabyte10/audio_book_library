@@ -164,7 +164,21 @@ class AudiobookRepository(
         try {
             if (!file.exists() || file.length() == 0L) return@withContext null
             val existing = bookDao.getBookById(bookId)
-            if (existing != null) return@withContext existing.toDomainModel()
+            val existingChapters = if (existing != null) chapterDao.getChaptersForBookSync(bookId) else emptyList()
+            val isFullyIndexed = existing != null &&
+                existing.id == bookId &&
+                existing.filePath.isNotBlank() &&
+                existingChapters.isNotEmpty()
+
+            if (isFullyIndexed) {
+                val isNewLocalCover = !coverPath.isNullOrBlank() && !coverPath.startsWith("http")
+                val existingCoverIsRemoteOrBlank = existing!!.coverPath.isNullOrBlank() || existing.coverPath!!.startsWith("http")
+                if (isNewLocalCover && existingCoverIsRemoteOrBlank) {
+                    bookDao.updateCoverPath(bookId.removeSuffix("_full"), coverPath!!)
+                    return@withContext existing.copy(coverPath = coverPath).toDomainModel()
+                }
+                return@withContext existing.toDomainModel()
+            }
 
             val content = file.readText()
             val parsed = MarkdownParser.parse(
@@ -174,15 +188,27 @@ class AudiobookRepository(
                 filePath = file.absolutePath,
                 isAsset = false
             )
+            val effectiveCover = coverPath?.takeIf { it.isNotBlank() }
+                ?: existing?.coverPath?.takeIf { it.isNotBlank() }
+                ?: parsed.book.coverPath
             val updatedBook = parsed.book.copy(
-                author = author ?: parsed.book.author,
-                coverPath = coverPath ?: parsed.book.coverPath
+                author = author ?: existing?.author ?: parsed.book.author,
+                coverPath = effectiveCover
             )
+            chapterDao.deleteChaptersForBook(bookId)
             saveParsedBook(parsed.copy(book = updatedBook))
             updatedBook
         } catch (e: Exception) {
             e.printStackTrace()
             null
+        }
+    }
+
+    suspend fun updateBookCoverPath(bookId: String, localCoverPath: String) = withContext(Dispatchers.IO) {
+        try {
+            bookDao.updateCoverPath(bookId.removeSuffix("_full"), localCoverPath)
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 

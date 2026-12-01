@@ -73,12 +73,16 @@ class TextReaderViewModel(
                     else -> null
                 }
                 if (diskFile != null) {
+                    val cached = app.syncManager.cachedBooks.value.find { it.id == baseBookId || it.slug == baseBookId }
+                    val localCover = app.syncManager.getLocalCoverFile(baseBookId)?.absolutePath
+                        ?: cached?.localCoverPath ?: cached?.coverUrl
+                    val bookTitle = cached?.title ?: baseBookId
                     val imported = repository.importDownloadedBook(
                         file = diskFile,
                         bookId = bookId,
-                        title = if (isFull) "$baseBookId (সম্পূর্ণ)" else baseBookId,
-                        author = null,
-                        coverPath = null
+                        title = if (isFull) "$bookTitle (সম্পূর্ণ)" else bookTitle,
+                        author = cached?.author,
+                        coverPath = localCover
                     )
                     if (imported != null) {
                         currentBook = imported

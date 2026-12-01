@@ -753,9 +753,26 @@ private fun CategoryBookCard(
                 BookCoverView(
                     title = book.title,
                     author = book.author,
-                    coverPath = book.coverUrl ?: book.coverPath,
+                    coverPath = book.localCoverPath ?: book.coverUrl ?: book.coverPath,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                val isOfflineSaved = !book.localSummaryPath.isNullOrBlank() || !book.localFullBookPath.isNullOrBlank()
+                if (isOfflineSaved) {
+                    Surface(
+                        color = Color(0xCC0F172A),
+                        shape = RoundedCornerShape(topStart = 8.dp),
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    ) {
+                        Text(
+                            text = "অফলাইন ✓",
+                            color = Color(0xFF6EE7B7),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
 
                 if (isCategoryFree) {
                     Surface(

@@ -262,18 +262,55 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadHomeData(isRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (isRefresh) {
+            val catalogCache = app.syncManager.homeCatalogCache
+
+            // 1. Load immediately from local disk cache so Home renders instantaneously & works 100% offline
+            val cachedBanners = catalogCache.loadBanners()
+            val cachedBundles = catalogCache.loadBundles()
+            val cachedEnglish = catalogCache.loadCourses("English")
+            val cachedJapanese = catalogCache.loadCourses("Japanese")
+            val cachedBooks = app.syncManager.cachedBooks.value.ifEmpty { app.syncManager.loadCatalogFromDisk() }
+            val hasLocalHomeData = cachedBundles.isNotEmpty() || cachedBanners.isNotEmpty() || cachedBooks.isNotEmpty()
+
+            if (hasLocalHomeData && !isRefresh) {
+                _uiState.value = HomeUiState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    banners = cachedBanners,
+                    audioBundles = cachedBundles,
+                    englishCourses = cachedEnglish,
+                    japaneseCourses = cachedJapanese,
+                    trendingBooks = cachedBooks.take(10),
+                    errorMessage = null
+                )
+            } else if (isRefresh) {
                 _uiState.value = _uiState.value.copy(isRefreshing = true, errorMessage = null)
             } else {
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
 
+            // 2. Skip Firestore completely if home catalog was synced within the last 24h and we have local data
+            if (!isRefresh && hasLocalHomeData && app.syncManager.isHomeCatalogFresh() && app.syncManager.isBooksCatalogFresh()) {
+                app.syncManager.prefetchMissingCovers(cachedBooks)
+                return@launch
+            }
+
+            // 3. Refresh from Firestore (once per 24h TTL or on explicit user pull-to-refresh)
             try {
-                val banners = homeRepository.getBanners()
-                val bundles = homeRepository.getAudioBundles()
-                val englishCourses = homeRepository.getCourses("English")
-                val japaneseCourses = homeRepository.getCourses("Japanese")
-                val trendingBooks = homeRepository.getTrendingBooks()
+                val banners = homeRepository.getBanners().ifEmpty { cachedBanners }
+                val bundles = homeRepository.getAudioBundles().ifEmpty { cachedBundles }
+                val englishCourses = homeRepository.getCourses("English").ifEmpty { cachedEnglish }
+                val japaneseCourses = homeRepository.getCourses("Japanese").ifEmpty { cachedJapanese }
+                val syncedBooks = app.syncManager.syncBooksForUser(userStatus.value, forceRefresh = isRefresh)
+                    .ifEmpty { cachedBooks }
+
+                if (banners.isNotEmpty()) catalogCache.saveBanners(banners)
+                if (bundles.isNotEmpty()) catalogCache.saveBundles(bundles)
+                val allCourses = englishCourses + japaneseCourses
+                if (allCourses.isNotEmpty()) catalogCache.saveCourses(allCourses)
+                if (banners.isNotEmpty() || bundles.isNotEmpty() || allCourses.isNotEmpty()) {
+                    app.appPreferences.setLastHomeCatalogSyncTime()
+                }
 
                 _uiState.value = HomeUiState(
                     isLoading = false,
@@ -282,14 +319,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     audioBundles = bundles,
                     englishCourses = englishCourses,
                     japaneseCourses = japaneseCourses,
-                    trendingBooks = trendingBooks,
+                    trendingBooks = syncedBooks.take(10),
                     errorMessage = null
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     isRefreshing = false,
-                    errorMessage = "তথ্য লোড করতে সমস্যা হয়েছে: ${e.localizedMessage}"
+                    errorMessage = if (hasLocalHomeData) null else "তথ্য লোড করতে সমস্যা হয়েছে: ${e.localizedMessage}"
                 )
             }
         }

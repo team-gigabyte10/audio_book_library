@@ -40,10 +40,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         refreshLibrary()
     }
 
-    fun refreshLibrary() {
+    fun refreshLibrary(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             try {
-                syncManager.syncBooksForUser(userStatus.value)
+                syncManager.syncBooksForUser(userStatus.value, forceRefresh = forceRefresh)
             } catch (e: Exception) {
                 e.printStackTrace()
             }

@@ -1,14 +1,23 @@
 package com.gigabyte.bookstore.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
 import com.gigabyte.bookstore.data.local.AudiobookDatabase
 import com.gigabyte.bookstore.data.models.RemoteBook
+import com.gigabyte.bookstore.data.preferences.AppPreferences
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,7 +27,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+data class OfflineStorageStats(
+    val coversBytes: Long = 0L,
+    val coversCount: Int = 0,
+    val markdownBytes: Long = 0L,
+    val markdownCount: Int = 0,
+    val imageCacheBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val lastSyncTimeMs: Long = 0L
+)
 
 sealed class SyncProgressState {
     object Idle : SyncProgressState()
@@ -36,12 +56,25 @@ sealed class SyncProgressState {
 class BookSyncManager(
     private val context: Context,
     private val database: AudiobookDatabase,
-    private val audiobookRepository: AudiobookRepository? = null
+    private val audiobookRepository: AudiobookRepository? = null,
+    private val appPreferences: AppPreferences? = null
 ) {
+
+    companion object {
+        /** 24-hour catalog freshness window so Firestore is not queried repeatedly on every app open. */
+        const val CATALOG_SYNC_TTL_MS = 24L * 60L * 60L * 1000L
+        private const val MAX_COVER_WIDTH_PX = 480
+        private const val COVER_WEBP_QUALITY = 80
+    }
 
     private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
     private val storage: FirebaseStorage by lazy { FirebaseStorage.getInstance() }
-    
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coverDownloadSemaphore = Semaphore(3)
+    private val inFlightCoverDownloads = ConcurrentHashMap.newKeySet<String>()
+
+    val homeCatalogCache: HomeCatalogCache by lazy { HomeCatalogCache(context) }
+
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -51,6 +84,10 @@ class BookSyncManager(
 
     private val booksDir: File by lazy {
         File(context.filesDir, "book-store").apply { if (!exists()) mkdirs() }
+    }
+
+    private val coversDir: File by lazy {
+        File(booksDir, "covers").apply { if (!exists()) mkdirs() }
     }
 
     private val catalogFile: File by lazy {
@@ -67,15 +104,242 @@ class BookSyncManager(
     private val _categoryFreeBookIds = MutableStateFlow<Set<String>>(emptySet())
     val categoryFreeBookIds: StateFlow<Set<String>> = _categoryFreeBookIds.asStateFlow()
 
-    fun updateCachedBooks(books: List<RemoteBook>) {
+    fun isBooksCatalogFresh(): Boolean {
+        val lastSync = appPreferences?.getLastBooksCatalogSyncTime() ?: 0L
+        if (lastSync <= 0L) return false
+        val hasBooks = _cachedBooks.value.isNotEmpty() || (catalogFile.exists() && catalogFile.length() > 0L)
+        return hasBooks && (System.currentTimeMillis() - lastSync) < CATALOG_SYNC_TTL_MS
+    }
+
+    fun isHomeCatalogFresh(): Boolean {
+        val lastSync = appPreferences?.getLastHomeCatalogSyncTime() ?: 0L
+        if (lastSync <= 0L) return false
+        return (System.currentTimeMillis() - lastSync) < CATALOG_SYNC_TTL_MS
+    }
+
+    fun isBookOfflineReady(bookId: String): Boolean {
+        val cleanId = bookId.removeSuffix("_full")
+        val summaryFile = File(booksDir, "${cleanId}_summary.md")
+        val fullFile = File(booksDir, "${cleanId}_full.md")
+        return (summaryFile.exists() && summaryFile.length() > 0L) ||
+            (fullFile.exists() && fullFile.length() > 0L)
+    }
+
+    private fun sanitizeFileKey(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+
+    fun getLocalCoverFile(bookId: String): File? {
+        val cleanId = bookId.removeSuffix("_full")
+        val safeId = sanitizeFileKey(cleanId)
+        val candidates = listOf(
+            File(coversDir, "$safeId.webp"),
+            File(booksDir, "${cleanId}_cover.jpg"),
+            File(booksDir, "${cleanId}_cover.png")
+        )
+        return candidates.firstOrNull { it.exists() && it.length() > 0L }
+    }
+
+    private fun attachLocalPaths(books: List<RemoteBook>): List<RemoteBook> {
+        return books.map { book ->
+            val coverLocal = getLocalCoverFile(book.id)
+            val summaryLocal = File(booksDir, "${book.id}_summary.md").takeIf { it.exists() && it.length() > 0L }
+            val fullLocal = File(booksDir, "${book.id}_full.md").takeIf { it.exists() && it.length() > 0L }
+            val pdfLocal = File(booksDir, "${book.id}.pdf").takeIf { it.exists() && it.length() > 0L }
+            book.copy(
+                localCoverPath = coverLocal?.absolutePath ?: book.localCoverPath,
+                localSummaryPath = summaryLocal?.absolutePath ?: book.localSummaryPath,
+                localFullBookPath = fullLocal?.absolutePath ?: book.localFullBookPath,
+                localPdfPath = pdfLocal?.absolutePath ?: book.localPdfPath
+            )
+        }
+    }
+
+    fun updateCachedBooks(books: List<RemoteBook>, persist: Boolean = true) {
         if (books.isNotEmpty()) {
-            _cachedBooks.value = books
+            val enriched = attachLocalPaths(books)
+            _cachedBooks.value = enriched
+            if (persist) {
+                backgroundScope.launch {
+                    saveCatalogToDisk(enriched)
+                }
+            }
+            prefetchMissingCovers(enriched)
         }
     }
 
     fun updateCategoryFreeBookIds(ids: Set<String>) {
         if (ids.isNotEmpty() || _categoryFreeBookIds.value.isNotEmpty()) {
             _categoryFreeBookIds.value = ids
+        }
+    }
+
+    /**
+     * Downloads a book's cover image ONCE, downscales it to max 480px width, compresses as WebP (~15-35 KB),
+     * and saves it permanently in filesDir/book-store/covers/ so Firebase Storage is never hit again.
+     */
+    suspend fun ensureCoverSavedLocally(
+        bookId: String,
+        coverUrl: String?,
+        coverPath: String? = null
+    ): File? = withContext(Dispatchers.IO) {
+        val cleanId = bookId.removeSuffix("_full")
+        getLocalCoverFile(cleanId)?.let { return@withContext it }
+
+        if (coverUrl.isNullOrBlank() && coverPath.isNullOrBlank()) return@withContext null
+        if (!inFlightCoverDownloads.add(cleanId)) {
+            return@withContext getLocalCoverFile(cleanId)
+        }
+
+        val safeId = sanitizeFileKey(cleanId)
+        val rawTemp = File(coversDir, "$safeId.raw.tmp")
+        val webpTemp = File(coversDir, "$safeId.webp.tmp")
+        val finalFile = File(coversDir, "$safeId.webp")
+
+        try {
+            coverDownloadSemaphore.withPermit {
+                getLocalCoverFile(cleanId)?.let { return@withPermit it }
+
+                var downloaded = false
+                if (!coverUrl.isNullOrBlank() && (coverUrl.startsWith("http://") || coverUrl.startsWith("https://"))) {
+                    try {
+                        val request = Request.Builder().url(coverUrl).build()
+                        okHttpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                response.body?.byteStream()?.use { input ->
+                                    FileOutputStream(rawTemp).use { output ->
+                                        input.copyTo(output)
+                                    }
+                                }
+                                downloaded = rawTemp.exists() && rawTemp.length() > 0L
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                if (!downloaded) {
+                    val cleanStoragePath = coverPath?.trim()?.trimStart('/')
+                    val storageRef = when {
+                        !cleanStoragePath.isNullOrBlank() -> storage.reference.child(cleanStoragePath)
+                        !coverUrl.isNullOrBlank() && coverUrl.contains("firebasestorage.googleapis.com") -> {
+                            runCatching { storage.getReferenceFromUrl(coverUrl) }.getOrNull()
+                        }
+                        else -> null
+                    }
+                    if (storageRef != null) {
+                        runCatching {
+                            storageRef.getFile(rawTemp).await()
+                            downloaded = rawTemp.exists() && rawTemp.length() > 0L
+                        }
+                    }
+                }
+
+                if (!downloaded || !rawTemp.exists() || rawTemp.length() == 0L) {
+                    return@withPermit null
+                }
+
+                val saved = compressImageToWebp(rawTemp, webpTemp, finalFile)
+                if (saved && finalFile.exists() && finalFile.length() > 0L) {
+                    val localAbsPath = finalFile.absolutePath
+                    audiobookRepository?.updateBookCoverPath(cleanId, localAbsPath)
+                    val currentList = _cachedBooks.value
+                    if (currentList.any { it.id == cleanId && it.localCoverPath != localAbsPath }) {
+                        val updated = currentList.map { b ->
+                            if (b.id == cleanId) b.copy(localCoverPath = localAbsPath) else b
+                        }
+                        _cachedBooks.value = updated
+                        saveCatalogToDisk(updated)
+                    }
+                    finalFile
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        } finally {
+            runCatching { if (rawTemp.exists()) rawTemp.delete() }
+            runCatching { if (webpTemp.exists()) webpTemp.delete() }
+            inFlightCoverDownloads.remove(cleanId)
+        }
+    }
+
+    private fun compressImageToWebp(rawFile: File, webpTemp: File, finalFile: File): Boolean {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(rawFile.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+
+            var sampleSize = 1
+            while (bounds.outWidth / (sampleSize * 2) >= MAX_COVER_WIDTH_PX) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeFile(rawFile.absolutePath, decodeOpts) ?: return false
+
+            val bitmapToSave = if (decoded.width > MAX_COVER_WIDTH_PX) {
+                val targetHeight = (decoded.height * (MAX_COVER_WIDTH_PX.toFloat() / decoded.width))
+                    .toInt()
+                    .coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(decoded, MAX_COVER_WIDTH_PX, targetHeight, true)
+                if (scaled !== decoded) decoded.recycle()
+                scaled
+            } else {
+                decoded
+            }
+
+            try {
+                FileOutputStream(webpTemp).use { out ->
+                    val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        Bitmap.CompressFormat.WEBP_LOSSY
+                    } else {
+                        @Suppress("DEPRECATION")
+                        Bitmap.CompressFormat.WEBP
+                    }
+                    bitmapToSave.compress(format, COVER_WEBP_QUALITY, out)
+                    out.flush()
+                }
+            } finally {
+                bitmapToSave.recycle()
+            }
+
+            if (webpTemp.exists() && webpTemp.length() > 0L) {
+                if (finalFile.exists()) finalFile.delete()
+                if (!webpTemp.renameTo(finalFile)) {
+                    webpTemp.copyTo(finalFile, overwrite = true)
+                    webpTemp.delete()
+                }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    /**
+     * Background-caches only missing book covers (max 3 concurrent) so covers stay 100% offline.
+     */
+    fun prefetchMissingCovers(books: List<RemoteBook>) {
+        val missing = books.filter { b ->
+            getLocalCoverFile(b.id) == null && (!b.coverUrl.isNullOrBlank() || !b.coverPath.isNullOrBlank())
+        }
+        if (missing.isEmpty()) return
+
+        backgroundScope.launch {
+            for (book in missing) {
+                launch {
+                    ensureCoverSavedLocally(book.id, book.coverUrl, book.coverPath)
+                }
+            }
         }
     }
 
@@ -90,8 +354,23 @@ class BookSyncManager(
         }
     }
 
-    suspend fun syncBooksForUser(userStatus: String): List<RemoteBook> = withContext(Dispatchers.IO) {
+    suspend fun syncBooksForUser(
+        userStatus: String,
+        forceRefresh: Boolean = false
+    ): List<RemoteBook> = withContext(Dispatchers.IO) {
         try {
+            // Fast Local-First Gate: if catalog was synced within the last 24h, skip Firestore completely!
+            if (!forceRefresh && isBooksCatalogFresh()) {
+                val diskOrMem = _cachedBooks.value.ifEmpty { loadCatalogFromDisk() }
+                if (diskOrMem.isNotEmpty()) {
+                    val enriched = attachLocalPaths(diskOrMem)
+                    _cachedBooks.value = enriched
+                    prefetchMissingCovers(enriched)
+                    _syncState.value = SyncProgressState.Completed(enriched, isFromCacheOnly = true)
+                    return@withContext enriched
+                }
+            }
+
             // 1. Fetch remote book records from Firestore
             val snapshot = firestore.collection("books").get().await()
             val remoteList = mutableListOf<RemoteBook>()
@@ -137,47 +416,11 @@ class BookSyncManager(
                 remoteList.add(book)
             }
 
-            // 2. Fast Metadata Sync: link existing local files without blocking splash screen.
-            // Covers are loaded & cached dynamically by Coil AsyncImage from coverUrl.
-            // Full & Summary Markdown books are loaded on demand when a user taps to read or play.
-            for (book in remoteList) {
-                // Cover file check (if already cached on disk)
-                if (!book.coverUrl.isNullOrBlank()) {
-                    val coverExt = if (book.coverUrl.contains(".png")) "png" else "jpg"
-                    val coverLocal = File(booksDir, "${book.id}_cover.$coverExt")
-                    if (coverLocal.exists() && coverLocal.length() > 0) {
-                        book.localCoverPath = coverLocal.absolutePath
-                    }
-                }
+            // 2. Link existing permanent local files (covers, summary/full .md)
+            val enrichedList = attachLocalPaths(remoteList)
 
-                // Summary Markdown file check (if already downloaded)
-                if (!book.summaryMdUrl.isNullOrBlank()) {
-                    val summaryLocal = File(booksDir, "${book.id}_summary.md")
-                    if (summaryLocal.exists() && summaryLocal.length() > 0) {
-                        book.localSummaryPath = summaryLocal.absolutePath
-                    }
-                }
-
-                // Full Book Markdown file check (if already downloaded)
-                if (!book.fullBookMdUrl.isNullOrBlank()) {
-                    val fullLocal = File(booksDir, "${book.id}_full.md")
-                    if (fullLocal.exists() && fullLocal.length() > 0) {
-                        book.localFullBookPath = fullLocal.absolutePath
-                    }
-                }
-
-                // PDF file check
-                if (!book.pdfUrl.isNullOrBlank()) {
-                    val pdfLocal = File(booksDir, "${book.id}.pdf")
-                    if (pdfLocal.exists() && pdfLocal.length() > 0) {
-                        book.localPdfPath = pdfLocal.absolutePath
-                    }
-                }
-            }
-
-            // 3. Immediately index all books into Room so the library populates in 1-2 seconds.
-            // Placeholder records are created for any non-downloaded books with remote cover URLs.
-            for (book in remoteList) {
+            // 3. Index books into Room using local cover path when available
+            for (book in enrichedList) {
                 val summaryPath = book.localSummaryPath
                 val fullPath = book.localFullBookPath
                 var primaryImported = false
@@ -238,12 +481,14 @@ class BookSyncManager(
                 }
             }
 
-            _cachedBooks.value = remoteList
-            // Persist full catalog to local disk so it is always available 100% offline
-            saveCatalogToDisk(remoteList)
-            // Instant sync complete! Splash screen opens library in 1-2s.
-            _syncState.value = SyncProgressState.Completed(remoteList, isFromCacheOnly = false)
-            remoteList
+            _cachedBooks.value = enrichedList
+            // Persist full catalog to local disk and mark sync timestamp for 24h TTL
+            saveCatalogToDisk(enrichedList)
+            appPreferences?.setLastBooksCatalogSyncTime()
+            // Download & compress missing cover images ONCE in background for permanent offline use
+            prefetchMissingCovers(enrichedList)
+            _syncState.value = SyncProgressState.Completed(enrichedList, isFromCacheOnly = false)
+            enrichedList
         } catch (e: Exception) {
             e.printStackTrace()
             // On error / offline: build list from local disk
@@ -293,24 +538,33 @@ class BookSyncManager(
         storagePath: String?,
         destination: File
     ): Boolean = withContext(Dispatchers.IO) {
+        val tempFile = File(destination.parentFile ?: booksDir, "${destination.name}.tmp")
         try {
             destination.parentFile?.mkdirs()
+            if (tempFile.exists()) tempFile.delete()
+
             if (!url.isNullOrBlank()) {
                 val effectiveUrl = convertDriveUrlToDirectDownload(url)
                 val request = Request.Builder().url(effectiveUrl).build()
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) {
                         response.body?.byteStream()?.use { input ->
-                            FileOutputStream(destination).use { output ->
+                            FileOutputStream(tempFile).use { output ->
                                 input.copyTo(output)
+                                output.flush()
                             }
                         }
                     }
                 }
             }
 
-            if (destination.exists() && destination.length() > 0) {
-                return@withContext true
+            if (tempFile.exists() && tempFile.length() > 0L) {
+                if (destination.exists()) destination.delete()
+                if (!tempFile.renameTo(destination)) {
+                    tempFile.copyTo(destination, overwrite = true)
+                    tempFile.delete()
+                }
+                return@withContext destination.exists() && destination.length() > 0L
             }
 
             val cleanStoragePath = storagePath?.trim()?.trimStart('/')
@@ -323,21 +577,29 @@ class BookSyncManager(
             }
 
             if (storageRef != null) {
-                storageRef.getFile(destination).await()
-                return@withContext destination.exists() && destination.length() > 0
+                storageRef.getFile(tempFile).await()
+                if (tempFile.exists() && tempFile.length() > 0L) {
+                    if (destination.exists()) destination.delete()
+                    if (!tempFile.renameTo(destination)) {
+                        tempFile.copyTo(destination, overwrite = true)
+                        tempFile.delete()
+                    }
+                    return@withContext destination.exists() && destination.length() > 0L
+                }
             }
 
             false
         } catch (e: Exception) {
             e.printStackTrace()
             false
+        } finally {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
         }
     }
 
     /**
      * Downloads a single book's markdown (summary or full) on-demand when the user opens or plays it,
-     * and automatically indexes it into Room.
-     * Takes ~200-500ms instead of mass-downloading 100+ books upfront.
+     * saves it permanently in local storage, and indexes it into Room so Firebase is never queried again.
      */
     suspend fun ensureBookDownloadedOnDemand(
         bookId: String,
@@ -382,7 +644,9 @@ class BookSyncManager(
                         fullBookMdPath = doc.getString("fullBookMdPath"),
                         pdfUrl = effectivePdfUrl,
                         pdfDriveUrl = rawPdfDriveUrl,
-                        coverUrl = doc.getString("coverUrl")
+                        coverUrl = doc.getString("coverUrl"),
+                        coverPath = doc.getString("coverPath"),
+                        localCoverPath = getLocalCoverFile(doc.id)?.absolutePath
                     )
                 }
             } catch (e: Exception) {
@@ -401,6 +665,10 @@ class BookSyncManager(
         val effectiveDestination = if (!hasSummary && !isFull) File(booksDir, "${cleanBookId}_full.md") else targetFile
         val downloaded = downloadMarkdownFile(mdUrl, mdPath, effectiveDestination)
         if (downloaded && effectiveDestination.exists() && effectiveDestination.length() > 0) {
+            val localCover = getLocalCoverFile(cleanBookId)
+                ?: book?.let { ensureCoverSavedLocally(cleanBookId, it.coverUrl, it.coverPath) }
+            val effectiveCover = localCover?.absolutePath ?: book?.localCoverPath ?: book?.coverUrl
+
             val importBookId = if (isFull) "${cleanBookId}_full" else cleanBookId
             val title = if (isFull) "${book?.title ?: "বই"} (সম্পূর্ণ)" else (book?.title ?: "বই")
             audiobookRepository?.importDownloadedBook(
@@ -408,7 +676,7 @@ class BookSyncManager(
                 bookId = importBookId,
                 title = title,
                 author = book?.author,
-                coverPath = book?.localCoverPath ?: book?.coverUrl
+                coverPath = effectiveCover
             )
             // If there's no summary, also register cleanBookId so both normal and full routes find the book
             if (!hasSummary && isFull) {
@@ -417,8 +685,15 @@ class BookSyncManager(
                     bookId = cleanBookId,
                     title = book?.title ?: "বই",
                     author = book?.author,
-                    coverPath = book?.localCoverPath ?: book?.coverUrl
+                    coverPath = effectiveCover
                 )
+            }
+            // Update in-memory + disk catalog so offline badges & paths stay accurate
+            val currentList = _cachedBooks.value
+            if (currentList.isNotEmpty()) {
+                val updated = attachLocalPaths(currentList)
+                _cachedBooks.value = updated
+                saveCatalogToDisk(updated)
             }
             return@withContext effectiveDestination
         }
@@ -657,8 +932,7 @@ class BookSyncManager(
             val summaryFile = File(booksDir, "${bookId}_summary.md").takeIf { it.exists() && it.length() > 0 }
             val fullBookFile = File(booksDir, "${bookId}_full.md").takeIf { it.exists() && it.length() > 0 }
             val pdfFile = File(booksDir, "${bookId}.pdf").takeIf { it.exists() && it.length() > 0 }
-            val cover = File(booksDir, "${bookId}_cover.jpg").takeIf { it.exists() }
-                ?: File(booksDir, "${bookId}_cover.png").takeIf { it.exists() }
+            val cover = getLocalCoverFile(bookId)
 
             val titleGuess = if (bookId == "hasir_golpo_50") "হাসির গল্প সংকলন" else bookId.replace("_", " ")
             val authorGuess = if (bookId == "hasir_golpo_50") "নির্বাচিত লোকজ ও ধ্রুপদী সাহিত্য" else null
@@ -770,8 +1044,7 @@ class BookSyncManager(
                 val summaryLocal = File(booksDir, "${id}_summary.md").takeIf { it.exists() && it.length() > 0 }
                 val fullLocal = File(booksDir, "${id}_full.md").takeIf { it.exists() && it.length() > 0 }
                 val pdfLocal = File(booksDir, "$id.pdf").takeIf { it.exists() && it.length() > 0 }
-                val coverLocal = File(booksDir, "${id}_cover.jpg").takeIf { it.exists() }
-                    ?: File(booksDir, "${id}_cover.png").takeIf { it.exists() }
+                val coverLocal = getLocalCoverFile(id)
 
                 val book = RemoteBook(
                     id = id,
@@ -815,6 +1088,107 @@ class BookSyncManager(
             e.printStackTrace()
             emptyList()
         }
+    }
+
+    suspend fun getOfflineStorageStats(): OfflineStorageStats = withContext(Dispatchers.IO) {
+        var coversBytes = 0L
+        var coversCount = 0
+        var markdownBytes = 0L
+        var markdownCount = 0
+
+        coversDir.listFiles()?.forEach { f ->
+            if (f.isFile && !f.name.endsWith(".tmp")) {
+                coversBytes += f.length()
+                coversCount++
+            }
+        }
+        booksDir.listFiles()?.forEach { f ->
+            if (f.isFile && !f.name.endsWith(".tmp")) {
+                when {
+                    f.name.endsWith("_cover.jpg") || f.name.endsWith("_cover.png") -> {
+                        coversBytes += f.length()
+                        coversCount++
+                    }
+                    f.name.endsWith(".md") -> {
+                        markdownBytes += f.length()
+                        markdownCount++
+                    }
+                }
+            }
+        }
+
+        val coilCacheDir = File(context.filesDir, "coil_image_cache")
+        val imageCacheBytes = computeDirectoryBytes(coilCacheDir)
+        val lastSync = maxOf(
+            appPreferences?.getLastBooksCatalogSyncTime() ?: 0L,
+            appPreferences?.getLastHomeCatalogSyncTime() ?: 0L
+        )
+
+        OfflineStorageStats(
+            coversBytes = coversBytes,
+            coversCount = coversCount,
+            markdownBytes = markdownBytes,
+            markdownCount = markdownCount,
+            imageCacheBytes = imageCacheBytes,
+            totalBytes = coversBytes + markdownBytes + imageCacheBytes,
+            lastSyncTimeMs = lastSync
+        )
+    }
+
+    private fun computeDirectoryBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var sum = 0L
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile) sum += f.length()
+        }
+        return sum
+    }
+
+    suspend fun clearOfflineCache(
+        clearCovers: Boolean = true,
+        clearMarkdown: Boolean = true,
+        clearImageCache: Boolean = true
+    ): OfflineStorageStats = withContext(Dispatchers.IO) {
+        if (clearCovers) {
+            coversDir.listFiles()?.forEach { runCatching { it.delete() } }
+            booksDir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith("_cover.jpg") || f.name.endsWith("_cover.png"))) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+        if (clearMarkdown) {
+            booksDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".md")) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+        if (clearImageCache) {
+            File(context.filesDir, "coil_image_cache").listFiles()?.forEach {
+                runCatching { it.deleteRecursively() }
+            }
+        }
+        if (clearCovers && clearMarkdown) {
+            homeCatalogCache.clearAll()
+            appPreferences?.clearCatalogSyncTimestamps()
+        }
+        // Re-sync local path metadata on cachedBooks
+        if (_cachedBooks.value.isNotEmpty()) {
+            val refreshed = _cachedBooks.value.map { b ->
+                val coverLocal = getLocalCoverFile(b.id)
+                val summaryLocal = File(booksDir, "${b.id}_summary.md").takeIf { it.exists() && it.length() > 0L }
+                val fullLocal = File(booksDir, "${b.id}_full.md").takeIf { it.exists() && it.length() > 0L }
+                b.copy(
+                    localCoverPath = coverLocal?.absolutePath,
+                    localSummaryPath = summaryLocal?.absolutePath,
+                    localFullBookPath = fullLocal?.absolutePath
+                )
+            }
+            _cachedBooks.value = refreshed
+            saveCatalogToDisk(refreshed)
+        }
+        getOfflineStorageStats()
     }
 }
 

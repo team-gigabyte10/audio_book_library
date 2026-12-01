@@ -1,6 +1,10 @@
 package com.gigabyte.bookstore
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.gigabyte.bookstore.data.ads.AppOpenAdManager
 import com.gigabyte.bookstore.data.ads.SmartInterstitialAdManager
 import com.gigabyte.bookstore.data.local.AudiobookDatabase
@@ -18,12 +22,16 @@ import com.gigabyte.bookstore.learning.data.content.ContentImporter
 import com.gigabyte.bookstore.learning.data.content.LearningContentLoader
 import com.gigabyte.bookstore.learning.data.db.LearningDatabase
 import com.gigabyte.bookstore.learning.domain.audio.TtsStepEngine
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
-class BanglaAudiobookApp : Application() {
+class BanglaAudiobookApp : Application(), ImageLoaderFactory {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -89,16 +97,51 @@ class BanglaAudiobookApp : Application() {
         if (lessonAudioDelegate.isInitialized()) lessonAudio.stop()
     }
 
+    override fun newImageLoader(): ImageLoader {
+        val persistentCacheDir = File(filesDir, "coil_image_cache").apply {
+            if (!exists()) mkdirs()
+        }
+        return ImageLoader.Builder(this)
+            .respectCacheHeaders(false)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(persistentCacheDir)
+                    .maxSizeBytes(50L * 1024L * 1024L)
+                    .build()
+            }
+            .crossfade(true)
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+
+        // Enable persistent Firestore disk cache (50 MB) before any Firestore queries run
+        try {
+            val firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(
+                    PersistentCacheSettings.newBuilder()
+                        .setSizeBytes(50L * 1024L * 1024L)
+                        .build()
+                )
+                .build()
+            FirebaseFirestore.getInstance().firestoreSettings = firestoreSettings
+        } catch (e: Exception) {
+            android.util.Log.w("BanglaAudiobookApp", "Firestore persistent cache already configured: ${e.message}")
+        }
 
         database = AudiobookDatabase.getInstance(this)
         repository = AudiobookRepository(this, database)
         preferences = AppPreferences(this)
         ttsManager = BanglaTTSManager(this, applicationScope)
         player = AudiobookPlayer(this, repository, ttsManager, preferences, applicationScope)
-        syncManager = BookSyncManager(this, database, repository)
+        syncManager = BookSyncManager(this, database, repository, preferences)
 
         // Purge legacy sample books if any exist so only synced books are shown
         applicationScope.launch(Dispatchers.IO) {

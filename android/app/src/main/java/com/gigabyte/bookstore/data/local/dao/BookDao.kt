@@ -33,6 +33,9 @@ interface BookDao {
     @Query("DELETE FROM books WHERE id LIKE 'asset-%' OR isAsset = 1")
     suspend fun deleteBuiltInBooks()
 
+    @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id OR id = :id || '_full'")
+    suspend fun updateCoverPath(id: String, coverPath: String)
+
     @Query("SELECT COUNT(*) FROM books")
     suspend fun getBookCount(): Int
 }
