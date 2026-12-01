@@ -218,6 +218,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_LOGIN_AT = "last_login_at"
         private const val KEY_UNLOCKED_BUNDLES = "unlocked_bundles"
         private const val KEY_BOOKMARKED_BOOKS = "bookmarked_book_ids"
+        private const val KEY_LEARNING_BONUS_COINS = "learning_bonus_coins"
         private const val KEY_IS_ADMIN = "is_admin"
         private const val KEY_COURSE_UNLOCK_MODE = "course_unlock_mode"
         private const val KEY_ALLOW_REWARD_AD_UNLOCK = "allow_reward_ad_unlock"
@@ -367,6 +368,22 @@ class AppPreferences(context: Context) {
             addBookmark(bookId)
             true
         }
+    }
+
+    // -------------------------------------------------------------
+    // Learning Bonus Coins (Earned via optional voluntary reward ads)
+    // -------------------------------------------------------------
+    private val _learningBonusCoins = MutableStateFlow(
+        prefs.getInt(KEY_LEARNING_BONUS_COINS, 0)
+    )
+    val learningBonusCoins: StateFlow<Int> = _learningBonusCoins.asStateFlow()
+
+    fun addLearningBonusCoins(amount: Int): Int {
+        if (amount <= 0) return _learningBonusCoins.value
+        val updated = _learningBonusCoins.value + amount
+        prefs.edit().putInt(KEY_LEARNING_BONUS_COINS, updated).apply()
+        _learningBonusCoins.value = updated
+        return updated
     }
 
     // -------------------------------------------------------------

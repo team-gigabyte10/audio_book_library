@@ -470,6 +470,11 @@ fun CourseSyllabusScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান", tint = Color.White)
                     }
+                },
+                actions = {
+                    com.gigabyte.bookstore.presentation.components.AppBarBonusCoinAction(
+                        isAllowed = !isQuran && isAdAllowed && effectiveAllowRewardAd
+                    )
                 }
             )
         }
@@ -766,79 +771,6 @@ private fun ResumeLessonCard(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text("শুনুন", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DailyVoluntaryRewardCard(
-    isLoadingAd: Boolean,
-    onClaimReward: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            Color(0xFFF59E0B).copy(alpha = 0.12f),
-                            Color(0xFFF59E0B).copy(alpha = 0.03f)
-                        )
-                    )
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Surface(
-                    color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("🎁", fontSize = 18.sp)
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "দৈনিক লার্নিং বোনাস কয়েন",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "একটি ছোট ভিডিও দেখে বোনাস কয়েন সংগ্রহ করুন (ঐচ্ছিক)",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(
-                onClick = onClaimReward,
-                enabled = !isLoadingAd,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                if (isLoadingAd) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color(0xFFF59E0B))
-                } else {
-                    Text("সংগ্রহ করুন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706), maxLines = 1, softWrap = false)
-                }
             }
         }
     }
@@ -1394,13 +1326,15 @@ private fun SyllabusPartHeaderCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Icon(
-                        imageVector = if (!isUnlocked) Icons.Default.Lock else Icons.Default.ChevronRight,
-                        contentDescription = if (!isUnlocked) "লক করা" else "লেসনসমূহ দেখুন",
-                        tint = cardAccent,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    if (isUnlocked) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "লেসনসমূহ দেখুন",
+                            tint = cardAccent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         }

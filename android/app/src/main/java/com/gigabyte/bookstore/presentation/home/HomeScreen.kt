@@ -351,6 +351,9 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    },
+                    actions = {
+                        com.gigabyte.bookstore.presentation.components.AppBarBonusCoinAction()
                     }
                 )
             },
