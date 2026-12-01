@@ -1,9 +1,17 @@
 package com.gigabyte.bookstore.presentation.payment
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +45,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.models.RecipientValidationResult
@@ -335,12 +346,30 @@ fun PaymentScreen(
             )
         )
     }
+    var paymentLinks by remember {
+        mutableStateOf(
+            mapOf(
+                "bKash" to "",
+                "Nagad" to "",
+                "Rocket" to ""
+            )
+        )
+    }
+    var activeMerchantPaymentUrl by remember { mutableStateOf<String?>(null) }
+    var instantUnlockedPackageTitle by remember { mutableStateOf<String?>(null) }
+    var isCompletingMerchantPurchase by remember { mutableStateOf(false) }
 
     val reloadProfileAndBalance: () -> Unit = {
-        if (isLoggedIn && !isRefreshingBalance) {
+        if (!isRefreshingBalance) {
             isRefreshingBalance = true
             scope.launch {
-                userRepository.refreshUserProfile()
+                val config = userRepository.getPaymentNumbers()
+                paymentNumbers = config.numbers
+                paymentTypes = config.types
+                paymentLinks = config.paymentLinks
+                if (isLoggedIn) {
+                    userRepository.refreshUserProfile()
+                }
                 isRefreshingBalance = false
             }
         }
@@ -350,6 +379,7 @@ fun PaymentScreen(
         val config = userRepository.getPaymentNumbers()
         paymentNumbers = config.numbers
         paymentTypes = config.types
+        paymentLinks = config.paymentLinks
         if (isLoggedIn) {
             userRepository.refreshUserProfile()
         }
@@ -1534,10 +1564,14 @@ fun PaymentScreen(
             )
         }
 
-        // Payment Checkout Dialog (Standard Popup Flow)
+        // Payment Checkout Dialog (Personal TrxID or Merchant Instant Payment Link Flow)
         if (showPaymentCheckoutDialog) {
             val currentNumber = paymentNumbers[selectedMethod] ?: ""
             val currentType = paymentTypes[selectedMethod] ?: "Personal"
+            val currentLink = paymentLinks[selectedMethod].orEmpty().trim()
+            val isMerchantLinkActive = currentType.equals("Merchant", ignoreCase = true) &&
+                (currentLink.startsWith("https://", ignoreCase = true) || currentLink.startsWith("http://", ignoreCase = true))
+
             AlertDialog(
                 onDismissRequest = { if (!isSubmitting) showPaymentCheckoutDialog = false },
                 title = {
@@ -1558,7 +1592,11 @@ fun PaymentScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text(text = "পেমেন্ট সম্পন্ন করুন", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(
+                                text = if (isMerchantLinkActive) "অনলাইন মার্চেন্ট পেমেন্ট" else "পেমেন্ট সম্পন্ন করুন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
                             Text(
                                 text = "${selectedPackage.flagEmoji} ${selectedPackage.title} • ${selectedPackage.priceDisplay}",
                                 fontSize = 12.sp,
@@ -1587,86 +1625,142 @@ fun PaymentScreen(
                             listOf("bKash", "Nagad", "Rocket").forEach { method ->
                                 FilterChip(
                                     selected = selectedMethod == method,
-                                    onClick = { selectedMethod = method },
+                                    onClick = {
+                                        selectedMethod = method
+                                        submissionError = null
+                                    },
                                     label = { Text(method, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        if (isMerchantLinkActive) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF10B981).copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "$selectedMethod Merchant",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = Color(0xFF047857)
+                                        )
+                                        Surface(
+                                            color = Color(0xFF10B981),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚡ ইনস্ট্যান্ট আনলক",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    if (currentNumber.isNotBlank()) {
+                                        Text(
+                                            text = "মার্চেন্ট নম্বর: $currentNumber",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                     Text(
-                                        text = "$selectedMethod $currentType Number:",
-                                        fontSize = 10.5.sp,
+                                        text = "⚡ নিচের 'অনলাইনে পেমেন্ট করুন' বাটনে চাপ দিয়ে ${selectedPackage.priceDisplay} পরিশোধ করুন। পেমেন্ট সম্পন্ন হলেই কোর্সটি স্বয়ংক্রিয়ভাবে সাথে সাথে আনলক হয়ে যাবে।",
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text(
-                                        text = currentNumber,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
                                 }
-                                FilledTonalButton(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("Payment Number", currentNumber))
-                                        Toast.makeText(context, "নম্বর কপি করা হয়েছে!", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "Copy",
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("কপি", fontSize = 12.sp)
+                                    Column {
+                                        Text(
+                                            text = "$selectedMethod Personal Number:",
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = currentNumber,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Payment Number", currentNumber))
+                                            Toast.makeText(context, "নম্বর কপি করা হয়েছে!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(6.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy",
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("কপি", fontSize = 12.sp)
+                                    }
                                 }
                             }
+
+                            Text(
+                                text = "💡 উপরের নম্বরে ${selectedPackage.priceDisplay} Send Money করুন। সফল লেনদেনের পর TrxID নিচে লিখে জমা দিন।",
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            OutlinedTextField(
+                                value = transactionId,
+                                onValueChange = {
+                                    transactionId = it
+                                    submissionError = null
+                                },
+                                label = { Text("Transaction ID (TrxID) *") },
+                                placeholder = { Text("যেমন: 9J3K5L92P") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                trailingIcon = {
+                                    if (transactionId.trim().isNotBlank()) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            )
                         }
-
-                        Text(
-                            text = "💡 উপরের নম্বরে ${selectedPackage.priceDisplay} Send Money করুন। সফল লেনদেনের পর TrxID নিচে লিখে জমা দিন।",
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        OutlinedTextField(
-                            value = transactionId,
-                            onValueChange = {
-                                transactionId = it
-                                submissionError = null
-                            },
-                            label = { Text("Transaction ID (TrxID) *") },
-                            placeholder = { Text("যেমন: 9J3K5L92P") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            trailingIcon = {
-                                if (transactionId.trim().isNotBlank()) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        )
 
                         if (submissionError != null) {
                             Text(
@@ -1679,44 +1773,70 @@ fun PaymentScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
-                        onClick = {
-                            if (transactionId.isNotBlank()) {
-                                isSubmitting = true
-                                submissionError = null
-                                scope.launch {
-                                    val res = userRepository.submitPaymentRequest(
-                                        method = selectedMethod,
-                                        transactionId = transactionId.trim(),
-                                        amount = selectedPackage.price,
-                                        packageType = selectedPackageId
-                                    )
-                                    isSubmitting = false
-                                    if (res.isSuccess) {
-                                        userRepository.refreshUserProfile()
-                                        showPaymentCheckoutDialog = false
-                                        paymentSuccessPackageTitle = selectedPackage.title
-                                        Toast.makeText(context, "অনুরোধ সফলভাবে পাঠানো হয়েছে!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        val err = res.exceptionOrNull()?.message ?: "পেমেন্ট অনুরোধ পাঠাতে ব্যর্থ হয়েছে। অনুগ্রহ করে ইন্টারনেট চেক করুন।"
-                                        submissionError = err
-                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    if (isMerchantLinkActive) {
+                        Button(
+                            onClick = {
+                                val resolvedUrl = resolveMerchantPaymentUrl(
+                                    templateUrl = currentLink,
+                                    amount = selectedPackage.price,
+                                    email = userEmail,
+                                    packageId = selectedPackageId
+                                )
+                                showPaymentCheckoutDialog = false
+                                activeMerchantPaymentUrl = resolvedUrl
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("অনলাইনে পেমেন্ট করুন", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                if (transactionId.isNotBlank()) {
+                                    isSubmitting = true
+                                    submissionError = null
+                                    scope.launch {
+                                        val res = userRepository.submitPaymentRequest(
+                                            method = selectedMethod,
+                                            transactionId = transactionId.trim(),
+                                            amount = selectedPackage.price,
+                                            packageType = selectedPackageId
+                                        )
+                                        isSubmitting = false
+                                        if (res.isSuccess) {
+                                            userRepository.refreshUserProfile()
+                                            showPaymentCheckoutDialog = false
+                                            paymentSuccessPackageTitle = selectedPackage.title
+                                            Toast.makeText(context, "অনুরোধ সফলভাবে পাঠানো হয়েছে!", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val err = res.exceptionOrNull()?.message ?: "পেমেন্ট অনুরোধ পাঠাতে ব্যর্থ হয়েছে। অনুগ্রহ করে ইন্টারনেট চেক করুন।"
+                                            submissionError = err
+                                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                        }
                                     }
                                 }
+                            },
+                            enabled = transactionId.trim().isNotBlank() && !isSubmitting,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
-                        },
-                        enabled = transactionId.trim().isNotBlank() && !isSubmitting,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("পেমেন্ট জমা দিন", fontWeight = FontWeight.Bold)
                         }
-                        Text("পেমেন্ট জমা দিন", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -1725,6 +1845,78 @@ fun PaymentScreen(
                         enabled = !isSubmitting
                     ) {
                         Text("বাতিল")
+                    }
+                }
+            )
+        }
+
+        // In-App Merchant Payment Link WebView Dialog (Gateway Success Callback -> Instant Purchase)
+        activeMerchantPaymentUrl?.let { checkoutUrl ->
+            MerchantPaymentWebViewDialog(
+                paymentMethod = selectedMethod,
+                packageTitle = selectedPackage.title,
+                priceDisplay = selectedPackage.priceDisplay,
+                checkoutUrl = checkoutUrl,
+                isCompletingPurchase = isCompletingMerchantPurchase,
+                onDismiss = {
+                    if (!isCompletingMerchantPurchase) {
+                        activeMerchantPaymentUrl = null
+                    }
+                },
+                onPaymentSuccess = { extractedTrxId, callbackUrl ->
+                    if (isCompletingMerchantPurchase) return@MerchantPaymentWebViewDialog
+                    isCompletingMerchantPurchase = true
+                    scope.launch {
+                        val res = userRepository.completeMerchantInstantPurchase(
+                            method = selectedMethod,
+                            packageType = selectedPackageId,
+                            amount = selectedPackage.price,
+                            transactionId = extractedTrxId,
+                            callbackUrl = callbackUrl
+                        )
+                        isCompletingMerchantPurchase = false
+                        activeMerchantPaymentUrl = null
+                        if (res.isSuccess) {
+                            userRepository.refreshUserProfile()
+                            instantUnlockedPackageTitle = selectedPackage.title
+                            Toast.makeText(context, "🎉 পেমেন্ট সফল! '${selectedPackage.title}' আনলক হয়েছে!", Toast.LENGTH_LONG).show()
+                        } else {
+                            val err = res.exceptionOrNull()?.message ?: "কোর্স আনলক করতে সমস্যা হয়েছে। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।"
+                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onPaymentFailed = { reason ->
+                    activeMerchantPaymentUrl = null
+                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+
+        // Merchant Instant Purchase Unlocked Success Dialog
+        instantUnlockedPackageTitle?.let { unlockedTitle ->
+            AlertDialog(
+                onDismissRequest = { instantUnlockedPackageTitle = null },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("পেমেন্ট সফল ও আনলক সম্পন্ন!", fontWeight = FontWeight.Bold)
+                    }
+                },
+                text = {
+                    Text(
+                        text = "🎉 অভিনন্দন! আপনার অনলাইন মার্চেন্ট পেমেন্ট সফলভাবে সম্পন্ন হয়েছে এবং '$unlockedTitle' সাথে সাথেই আনলক করা হয়েছে। এখনই পড়া ও শোনা শুরু করুন!",
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { instantUnlockedPackageTitle = null },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+                    ) {
+                        Text("শুরু করুন", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             )
@@ -2255,6 +2447,264 @@ private fun CourseBundleCard(
                     onClick = onClick,
                     modifier = Modifier.size(28.dp)
                 )
+            }
+        }
+    }
+}
+
+private fun resolveMerchantPaymentUrl(
+    templateUrl: String,
+    amount: Double,
+    email: String,
+    packageId: String
+): String {
+    return templateUrl.trim()
+        .replace("{amount}", amount.toInt().toString(), ignoreCase = true)
+        .replace("{email}", Uri.encode(email.trim().lowercase()), ignoreCase = true)
+        .replace("{package}", Uri.encode(packageId.trim()), ignoreCase = true)
+}
+
+private fun detectMerchantPaymentSuccess(url: String): Pair<Boolean, String> {
+    val lower = url.lowercase()
+    // Strictly reject failure / cancel / error URLs
+    if (
+        lower.contains("status=fail") ||
+        lower.contains("status=cancel") ||
+        lower.contains("status=error") ||
+        lower.contains("status=declined") ||
+        lower.contains("payment=fail") ||
+        lower.contains("payment=cancel") ||
+        lower.contains("/cancel") ||
+        lower.contains("/failed") ||
+        lower.contains("/failure") ||
+        lower.contains("/error")
+    ) {
+        return Pair(false, "")
+    }
+
+    val uri = runCatching { Uri.parse(url) }.getOrNull()
+    val statusParam = (
+        uri?.getQueryParameter("status")
+            ?: uri?.getQueryParameter("payment_status")
+            ?: uri?.getQueryParameter("payment")
+            ?: uri?.getQueryParameter("result")
+            ?: uri?.getQueryParameter("trx_status")
+            ?: ""
+    ).lowercase()
+
+    val pathLower = uri?.path?.lowercase().orEmpty()
+    val isSuccess = statusParam in setOf("success", "completed", "paid", "approved", "valid") ||
+        pathLower.endsWith("/success") ||
+        pathLower.contains("/payment/success") ||
+        pathLower.contains("/payment-success") ||
+        pathLower.contains("/checkout/success")
+
+    if (!isSuccess) return Pair(false, "")
+
+    val extractedTrx = (
+        uri?.getQueryParameter("trxID")
+            ?: uri?.getQueryParameter("trxId")
+            ?: uri?.getQueryParameter("trx_id")
+            ?: uri?.getQueryParameter("transaction_id")
+            ?: uri?.getQueryParameter("tran_id")
+            ?: uri?.getQueryParameter("paymentID")
+            ?: uri?.getQueryParameter("invoice_id")
+            ?: uri?.getQueryParameter("order_id")
+            ?: ""
+    ).trim()
+
+    return Pair(true, extractedTrx)
+}
+
+private fun detectMerchantPaymentCancelled(url: String): Boolean {
+    val lower = url.lowercase()
+    return lower.contains("status=fail") ||
+        lower.contains("status=cancel") ||
+        lower.contains("status=declined") ||
+        lower.contains("payment=fail") ||
+        lower.contains("payment=cancel") ||
+        lower.contains("/payment/cancel") ||
+        lower.contains("/payment/fail") ||
+        lower.contains("/payment-cancel") ||
+        lower.contains("/payment-failed")
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun MerchantPaymentWebViewDialog(
+    paymentMethod: String,
+    packageTitle: String,
+    priceDisplay: String,
+    checkoutUrl: String,
+    isCompletingPurchase: Boolean,
+    onDismiss: () -> Unit,
+    onPaymentSuccess: (trxId: String, callbackUrl: String) -> Unit,
+    onPaymentFailed: (reason: String) -> Unit
+) {
+    val context = LocalContext.current
+    var loadProgress by remember { mutableIntStateOf(0) }
+    var isPageLoading by remember { mutableStateOf(true) }
+    var callbackTriggered by remember { mutableStateOf(false) }
+
+    fun inspectUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || callbackTriggered) return false
+        val (isSuccess, trxId) = detectMerchantPaymentSuccess(url)
+        if (isSuccess) {
+            callbackTriggered = true
+            onPaymentSuccess(trxId, url)
+            return true
+        }
+        if (detectMerchantPaymentCancelled(url)) {
+            callbackTriggered = true
+            onPaymentFailed("পেমেন্ট বাতিল বা অসম্পূর্ণ হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।")
+            return true
+        }
+        return false
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = !isCompletingPurchase,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    color = Color(0xFF00695C),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$paymentMethod মার্চেন্ট পেমেন্ট ($priceDisplay)",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = packageTitle,
+                                color = Color(0xFFE0F2F1),
+                                fontSize = 11.5.sp,
+                                maxLines = 1
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            enabled = !isCompletingPurchase
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "বন্ধ করুন",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                }
+
+                if (isPageLoading && loadProgress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { loadProgress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF10B981)
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        loadProgress = newProgress
+                                        isPageLoading = newProgress < 100
+                                    }
+                                }
+
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                        val targetUrl = request?.url?.toString() ?: return false
+                                        if (inspectUrl(targetUrl)) return true
+
+                                        val lower = targetUrl.lowercase()
+                                        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                                            runCatching {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                                context.startActivity(intent)
+                                            }
+                                            return true
+                                        }
+                                        return false
+                                    }
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        super.onPageStarted(view, url, favicon)
+                                        isPageLoading = true
+                                        inspectUrl(url)
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        isPageLoading = false
+                                        inspectUrl(url)
+                                    }
+                                }
+
+                                loadUrl(checkoutUrl)
+                            }
+                        }
+                    )
+
+                    if (isCompletingPurchase) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(color = Color(0xFF059669))
+                                    Text(
+                                        text = "পেমেন্ট যাচাই ও কোর্স আনলক করা হচ্ছে...",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

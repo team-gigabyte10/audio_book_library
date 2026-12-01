@@ -1342,11 +1342,17 @@ class UserRepository(
             "bKash" to "Personal",
             "Nagad" to "Personal",
             "Rocket" to "Personal"
+        ),
+        val paymentLinks: Map<String, String> = mapOf(
+            "bKash" to "",
+            "Nagad" to "",
+            "Rocket" to ""
         )
     )
 
     /**
-     * Dynamically fetches active payment numbers and account types from Firebase Firestore (settings/payment or payment_settings/numbers).
+     * Dynamically fetches active payment numbers, account types (Personal / Merchant),
+     * and merchant payment links from Firebase Firestore (settings/payment or payment_settings/numbers).
      */
     suspend fun getPaymentNumbers(): PaymentNumbersConfig = withContext(Dispatchers.IO) {
         val defaultNumbers = mutableMapOf(
@@ -1358,6 +1364,11 @@ class UserRepository(
             "bKash" to "Personal",
             "Nagad" to "Personal",
             "Rocket" to "Personal"
+        )
+        val defaultLinks = mutableMapOf(
+            "bKash" to "",
+            "Nagad" to "",
+            "Rocket" to ""
         )
 
         try {
@@ -1381,15 +1392,217 @@ class UserRepository(
                 val nagadType = doc.getString("nagadType") ?: doc.getString("NagadType")
                 val rocketType = doc.getString("rocketType") ?: doc.getString("RocketType")
 
-                if (!bkashType.isNullOrBlank()) defaultTypes["bKash"] = bkashType.trim()
-                if (!nagadType.isNullOrBlank()) defaultTypes["Nagad"] = nagadType.trim()
-                if (!rocketType.isNullOrBlank()) defaultTypes["Rocket"] = rocketType.trim()
+                if (!bkashType.isNullOrBlank()) {
+                    defaultTypes["bKash"] = if (bkashType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+                }
+                if (!nagadType.isNullOrBlank()) {
+                    defaultTypes["Nagad"] = if (nagadType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+                }
+                if (!rocketType.isNullOrBlank()) {
+                    defaultTypes["Rocket"] = if (rocketType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+                }
+
+                val bkashLink = doc.getString("bkashPaymentLink") ?: doc.getString("bKashPaymentLink")
+                val nagadLink = doc.getString("nagadPaymentLink") ?: doc.getString("NagadPaymentLink")
+                val rocketLink = doc.getString("rocketPaymentLink") ?: doc.getString("RocketPaymentLink")
+
+                if (!bkashLink.isNullOrBlank()) defaultLinks["bKash"] = bkashLink.trim()
+                if (!nagadLink.isNullOrBlank()) defaultLinks["Nagad"] = nagadLink.trim()
+                if (!rocketLink.isNullOrBlank()) defaultLinks["Rocket"] = rocketLink.trim()
             }
         } catch (e: Exception) {
             e.printStackTrace()
         }
 
-        PaymentNumbersConfig(numbers = defaultNumbers, types = defaultTypes)
+        PaymentNumbersConfig(numbers = defaultNumbers, types = defaultTypes, paymentLinks = defaultLinks)
+    }
+
+    /**
+     * Updates bKash, Nagad, and Rocket numbers, account types (Personal / Merchant),
+     * and Merchant payment links in Firebase Firestore (settings/payment). Admin only.
+     */
+    suspend fun updatePaymentNumbers(
+        bkash: String,
+        bkashType: String,
+        bkashPaymentLink: String,
+        nagad: String,
+        nagadType: String,
+        nagadPaymentLink: String,
+        rocket: String,
+        rocketType: String,
+        rocketPaymentLink: String,
+        adminEmail: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val currentDate = User.getCurrentFormattedDate()
+            val normalizedBkashType = if (bkashType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+            val normalizedNagadType = if (nagadType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+            val normalizedRocketType = if (rocketType.equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+
+            val data = hashMapOf<String, Any>(
+                "bkash" to bkash.trim(),
+                "bkashType" to normalizedBkashType,
+                "bkashPaymentLink" to if (normalizedBkashType == "Merchant") bkashPaymentLink.trim() else "",
+                "nagad" to nagad.trim(),
+                "nagadType" to normalizedNagadType,
+                "nagadPaymentLink" to if (normalizedNagadType == "Merchant") nagadPaymentLink.trim() else "",
+                "rocket" to rocket.trim(),
+                "rocketType" to normalizedRocketType,
+                "rocketPaymentLink" to if (normalizedRocketType == "Merchant") rocketPaymentLink.trim() else "",
+                "updatedAt" to currentDate,
+                "updatedBy" to adminEmail.trim().lowercase()
+            )
+            firestore.collection("settings").document("payment")
+                .set(data, com.google.firebase.firestore.SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Instantly unlocks a purchased package after verified Merchant payment gateway success callback.
+     * Logs an auto-approved record in `payment_requests` for full admin audit trail & revenue KPIs,
+     * unlocks the bundle(s) on Firestore & local preferences, and awards referral bonus if eligible.
+     */
+    suspend fun completeMerchantInstantPurchase(
+        method: String,
+        packageType: String,
+        amount: Double,
+        transactionId: String,
+        callbackUrl: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val normalizedEmail = appPreferences.userEmail.value.trim().lowercase()
+            if (normalizedEmail.isBlank() || !appPreferences.isLoggedIn.value) {
+                return@withContext Result.failure(Exception("কোর্স বা বই কিনতে প্রথমে লগইন করা আবশ্যক।"))
+            }
+
+            val currentDate = User.getCurrentFormattedDate()
+            val deviceId = getDeviceId()
+            val normalizedTrx = transactionId.trim().replace("\\s+".toRegex(), "").uppercase()
+                .ifBlank { "MERCHANT_${method.uppercase()}_${System.currentTimeMillis()}" }
+
+            // Duplicate check for explicit gateway transaction IDs
+            val existingDocs = firestore.collection("payment_requests")
+                .whereEqualTo("transactionId", normalizedTrx)
+                .whereEqualTo("status", "approved")
+                .get()
+                .await()
+
+            if (!existingDocs.isEmpty) {
+                val existingOwner = existingDocs.documents.firstOrNull()?.getString("email") ?: ""
+                if (!existingOwner.equals(normalizedEmail, ignoreCase = true)) {
+                    return@withContext Result.failure(
+                        Exception("এই পেমেন্ট ট্রানজেকশন ($normalizedTrx) ইতিমধ্যে ব্যবহৃত হয়েছে।")
+                    )
+                }
+            } else {
+                // Record auto-approved merchant transaction for full Admin audit trail & revenue tracking
+                val paymentData = hashMapOf<String, Any>(
+                    "email" to normalizedEmail,
+                    "deviceId" to deviceId,
+                    "method" to "$method (Merchant Instant)",
+                    "transactionId" to normalizedTrx,
+                    "amount" to amount,
+                    "packageType" to packageType,
+                    "submittedAt" to currentDate,
+                    "reviewedAt" to currentDate,
+                    "verifiedBy" to "merchant_gateway",
+                    "callbackUrl" to callbackUrl.take(300),
+                    "status" to "approved"
+                )
+                firestore.collection("payment_requests").add(paymentData).await()
+            }
+
+            // Unlock package(s) on user's Firestore document
+            val userRef = firestore.collection("users").document(normalizedEmail)
+            val userSnap = userRef.get().await()
+
+            val rawBundles = (userSnap.get("unlockedBundles") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+            val rawCourses = (userSnap.get("assignedCourses") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+            val updatedBundles = rawBundles.map { com.gigabyte.bookstore.data.preferences.AppPreferences.normalizeBundleId(it) }.toMutableSet()
+            updatedBundles.addAll(rawCourses.map { com.gigabyte.bookstore.data.preferences.AppPreferences.normalizeBundleId(it) })
+
+            val normalizedPackage = com.gigabyte.bookstore.data.preferences.AppPreferences.normalizeBundleId(packageType)
+            if (normalizedPackage == "mega_bundle") {
+                updatedBundles.addAll(listOf(
+                    "audiobook_bundle", "english_course", "japanese_course",
+                    "chinese_course", "german_course", "arabic_course",
+                    "korean_course", "urdu_course", "hindi_course",
+                    "quran_course", "regional_course", "mega_bundle"
+                ))
+            } else {
+                updatedBundles.add(normalizedPackage)
+            }
+
+            val currentBalance = userSnap.getDouble("balance") ?: appPreferences.userBalance.value
+            if (userSnap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "status" to "paid",
+                        "unlockedBundles" to updatedBundles.toList(),
+                        "lastLoginAt" to currentDate
+                    )
+                ).await()
+            } else {
+                val userMap = hashMapOf<String, Any>(
+                    "email" to normalizedEmail,
+                    "status" to "paid",
+                    "balance" to currentBalance,
+                    "unlockedBundles" to updatedBundles.toList(),
+                    "createdAt" to currentDate,
+                    "lastLoginAt" to currentDate
+                )
+                userRef.set(userMap).await()
+            }
+
+            // Update local preferences immediately
+            appPreferences.updateUserStatus("paid", currentBalance, currentDate)
+            appPreferences.setUnlockedBundles(updatedBundles)
+
+            // Process referral bonus if this user was referred and not yet rewarded
+            val referredBy = userSnap.getString("referredBy") ?: ""
+            val referralRewardPaid = userSnap.getBoolean("referralRewardPaid") ?: false
+            if (referredBy.isNotBlank() && !referralRewardPaid) {
+                try {
+                    var referrerDoc = firestore.collection("users").document(referredBy.lowercase()).get().await()
+                    if (!referrerDoc.exists()) {
+                        val q = firestore.collection("users").whereEqualTo("referralCode", referredBy.uppercase()).get().await()
+                        if (!q.isEmpty) referrerDoc = q.documents.first()
+                    }
+                    if (referrerDoc.exists()) {
+                        val refEmail = referrerDoc.getString("email") ?: referrerDoc.id
+                        val refCurrentBal = referrerDoc.getDouble("balance") ?: 0.0
+                        val rewardAmount = appPreferences.getPricingConfig().getReferralBonus(packageType, amount)
+                        val updatedRefBal = refCurrentBal + rewardAmount
+
+                        referrerDoc.reference.update("balance", updatedRefBal).await()
+                        userRef.update("referralRewardPaid", true).await()
+
+                        val rewardMap = hashMapOf(
+                            "referrerEmail" to refEmail,
+                            "referrerCode" to (referrerDoc.getString("referralCode") ?: ""),
+                            "refereeEmail" to normalizedEmail,
+                            "refereeName" to (userSnap.getString("name") ?: ""),
+                            "amount" to rewardAmount,
+                            "paidAt" to currentDate,
+                            "status" to "rewarded"
+                        )
+                        firestore.collection("referral_rewards").add(rewardMap).await()
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
     }
 
     private var policyListenerRegistration: ListenerRegistration? = null

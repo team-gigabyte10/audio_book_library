@@ -158,6 +158,7 @@ fun PaymentApprovalScreen(
     var emailToAdjustBalance by remember { mutableStateOf<String?>(null) }
     var showDirectEmailAdjustDialog by remember { mutableStateOf(false) }
     var directEmailInput by remember { mutableStateOf("") }
+    var showPaymentNumbersDialog by remember { mutableStateOf(false) }
 
     // SMS Verification State
     var activeVerificationResult by remember { mutableStateOf<SmsVerificationResult?>(null) }
@@ -270,6 +271,15 @@ fun PaymentApprovalScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showPaymentNumbersDialog = true }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Payments,
+                            contentDescription = "পেমেন্ট নম্বর ও মার্চেন্ট লিংক",
+                            tint = Color(0xFF6EE7B7)
+                        )
+                    }
                     IconButton(
                         onClick = {
                             directEmailInput = ""
@@ -964,6 +974,21 @@ fun PaymentApprovalScreen(
                 emailToAdjustBalance = null
                 scope.launch {
                     snackbarHostState.showSnackbar("$targetEmail এর ওয়ালেট ব্যালেন্স ৳ ${"%.2f".format(newBal)} সফলভাবে সেট করা হয়েছে")
+                }
+            }
+        )
+    }
+
+    // Admin Payment Numbers & Merchant Links Settings Dialog
+    if (showPaymentNumbersDialog) {
+        AdminPaymentNumbersDialog(
+            userRepository = userRepository,
+            adminEmail = adminEmail,
+            onDismiss = { showPaymentNumbersDialog = false },
+            onSaved = {
+                showPaymentNumbersDialog = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("বিকাশ, নগদ ও রকেট নম্বর ও মার্চেন্ট সেটিংস সফলভাবে আপডেট হয়েছে!")
                 }
             }
         )
@@ -1902,4 +1927,289 @@ private fun AdjustUserBalanceDialog(
             }
         }
     )
+}
+
+@Composable
+private fun AdminPaymentNumbersDialog(
+    userRepository: UserRepository,
+    adminEmail: String,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(true) }
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var bkashNumber by remember { mutableStateOf("") }
+    var bkashType by remember { mutableStateOf("Personal") }
+    var bkashLink by remember { mutableStateOf("") }
+
+    var nagadNumber by remember { mutableStateOf("") }
+    var nagadType by remember { mutableStateOf("Personal") }
+    var nagadLink by remember { mutableStateOf("") }
+
+    var rocketNumber by remember { mutableStateOf("") }
+    var rocketType by remember { mutableStateOf("Personal") }
+    var rocketLink by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        isLoading = true
+        val config = userRepository.getPaymentNumbers()
+        bkashNumber = config.numbers["bKash"] ?: ""
+        bkashType = if (config.types["bKash"].equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+        bkashLink = config.paymentLinks["bKash"] ?: ""
+
+        nagadNumber = config.numbers["Nagad"] ?: ""
+        nagadType = if (config.types["Nagad"].equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+        nagadLink = config.paymentLinks["Nagad"] ?: ""
+
+        rocketNumber = config.numbers["Rocket"] ?: ""
+        rocketType = if (config.types["Rocket"].equals("Merchant", ignoreCase = true)) "Merchant" else "Personal"
+        rocketLink = config.paymentLinks["Rocket"] ?: ""
+        isLoading = false
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Payments,
+                contentDescription = null,
+                tint = Color(0xFF059669),
+                modifier = Modifier.size(34.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "পেমেন্ট নম্বর ও মার্চেন্ট লিংক",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (isLoading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("বর্তমান নম্বর লোড হচ্ছে...", fontSize = 12.5.sp)
+                    }
+                } else {
+                    PaymentMethodConfigSection(
+                        providerLabel = "bKash (বিকাশ)",
+                        accentColor = Color(0xFFE2136E),
+                        number = bkashNumber,
+                        onNumberChange = { bkashNumber = it; errorMessage = null },
+                        accountType = bkashType,
+                        onTypeChange = { bkashType = it; errorMessage = null },
+                        paymentLink = bkashLink,
+                        onPaymentLinkChange = { bkashLink = it; errorMessage = null }
+                    )
+
+                    PaymentMethodConfigSection(
+                        providerLabel = "Nagad (নগদ)",
+                        accentColor = Color(0xFFF26522),
+                        number = nagadNumber,
+                        onNumberChange = { nagadNumber = it; errorMessage = null },
+                        accountType = nagadType,
+                        onTypeChange = { nagadType = it; errorMessage = null },
+                        paymentLink = nagadLink,
+                        onPaymentLinkChange = { nagadLink = it; errorMessage = null }
+                    )
+
+                    PaymentMethodConfigSection(
+                        providerLabel = "Rocket (রকেট)",
+                        accentColor = Color(0xFF8C3494),
+                        number = rocketNumber,
+                        onNumberChange = { rocketNumber = it; errorMessage = null },
+                        accountType = rocketType,
+                        onTypeChange = { rocketType = it; errorMessage = null },
+                        paymentLink = rocketLink,
+                        onPaymentLinkChange = { rocketLink = it; errorMessage = null }
+                    )
+
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage!!,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val bNum = bkashNumber.trim()
+                    val nNum = nagadNumber.trim()
+                    val rNum = rocketNumber.trim()
+                    val bUrl = bkashLink.trim()
+                    val nUrl = nagadLink.trim()
+                    val rUrl = rocketLink.trim()
+
+                    if (bNum.isBlank() || nNum.isBlank() || rNum.isBlank()) {
+                        errorMessage = "বিকাশ, নগদ ও রকেটের তিনটি নম্বরই পূরণ করুন।"
+                        return@Button
+                    }
+                    if (bkashType == "Merchant" && !(bUrl.startsWith("https://") || bUrl.startsWith("http://"))) {
+                        errorMessage = "বিকাশ Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                        return@Button
+                    }
+                    if (nagadType == "Merchant" && !(nUrl.startsWith("https://") || nUrl.startsWith("http://"))) {
+                        errorMessage = "নগদ Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                        return@Button
+                    }
+                    if (rocketType == "Merchant" && !(rUrl.startsWith("https://") || rUrl.startsWith("http://"))) {
+                        errorMessage = "রকেট Merchant-এর জন্য সঠিক পেমেন্ট লিংক (https://...) দিন।"
+                        return@Button
+                    }
+
+                    isSaving = true
+                    errorMessage = null
+                    scope.launch {
+                        val res = userRepository.updatePaymentNumbers(
+                            bkash = bNum,
+                            bkashType = bkashType,
+                            bkashPaymentLink = bUrl,
+                            nagad = nNum,
+                            nagadType = nagadType,
+                            nagadPaymentLink = nUrl,
+                            rocket = rNum,
+                            rocketType = rocketType,
+                            rocketPaymentLink = rUrl,
+                            adminEmail = adminEmail
+                        )
+                        isSaving = false
+                        res.onSuccess {
+                            onSaved()
+                        }.onFailure { ex ->
+                            errorMessage = ex.localizedMessage ?: "আপডেট করতে সমস্যা হয়েছে"
+                        }
+                    }
+                },
+                enabled = !isLoading && !isSaving,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving
+            ) {
+                Text("বাতিল")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PaymentMethodConfigSection(
+    providerLabel: String,
+    accentColor: Color,
+    number: String,
+    onNumberChange: (String) -> Unit,
+    accountType: String,
+    onTypeChange: (String) -> Unit,
+    paymentLink: String,
+    onPaymentLinkChange: (String) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = accentColor.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = providerLabel,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = accentColor
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Personal", "Merchant").forEach { typeOption ->
+                        FilterChip(
+                            selected = accountType.equals(typeOption, ignoreCase = true),
+                            onClick = { onTypeChange(typeOption) },
+                            label = {
+                                Text(
+                                    text = typeOption,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accentColor.copy(alpha = 0.2f),
+                                selectedLabelColor = accentColor
+                            )
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = number,
+                onValueChange = onNumberChange,
+                label = { Text("$providerLabel নম্বর") },
+                placeholder = { Text("01XXXXXXXXX") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            )
+
+            AnimatedVisibility(visible = accountType.equals("Merchant", ignoreCase = true)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(
+                        value = paymentLink,
+                        onValueChange = onPaymentLinkChange,
+                        label = { Text("মার্চেন্ট পেমেন্ট লিংক (URL) *") },
+                        placeholder = { Text("https://.../?amount={amount}&email={email}") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    Text(
+                        text = "ঐচ্ছিক প্লেসহোল্ডার: {amount}, {email}, {package}। পেমেন্ট সাকসেস রিডাইরেক্টে অটো-আনলক হবে।",
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
