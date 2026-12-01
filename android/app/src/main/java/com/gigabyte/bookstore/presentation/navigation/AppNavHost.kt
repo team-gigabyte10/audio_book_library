@@ -41,7 +41,6 @@ import com.gigabyte.bookstore.presentation.settings.SettingsViewModel
 import com.gigabyte.bookstore.presentation.payment.PaymentScreen
 import com.gigabyte.bookstore.presentation.payment.PaymentApprovalScreen
 import com.gigabyte.bookstore.presentation.pdf.PdfViewerScreen
-import com.gigabyte.bookstore.presentation.referral.ReferralScreen
 import com.gigabyte.bookstore.presentation.referral.ReferAndEarnScreen
 import com.gigabyte.bookstore.learning.presentation.home.LearnHomeScreen
 import com.gigabyte.bookstore.learning.presentation.home.LearnHomeViewModel

@@ -42,8 +42,6 @@ import com.gigabyte.bookstore.data.models.CourseUnlockPolicy
 import com.gigabyte.bookstore.data.models.LiveTranslatePolicy
 import com.gigabyte.bookstore.data.models.PaymentRequest
 import com.gigabyte.bookstore.data.repository.UserRepository
-import com.gigabyte.bookstore.data.util.SmsVerificationHelper
-import com.gigabyte.bookstore.data.util.SmsVerificationResult
 import kotlinx.coroutines.launch
 
 enum class PaymentFilter(val label: String) {
@@ -159,33 +157,6 @@ fun PaymentApprovalScreen(
     var showDirectEmailAdjustDialog by remember { mutableStateOf(false) }
     var directEmailInput by remember { mutableStateOf("") }
     var showPaymentNumbersDialog by remember { mutableStateOf(false) }
-
-    // SMS Verification State
-    var activeVerificationResult by remember { mutableStateOf<SmsVerificationResult?>(null) }
-    var verifyingRequest by remember { mutableStateOf<PaymentRequest?>(null) }
-
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            verifyingRequest?.let { req ->
-                activeVerificationResult = SmsVerificationHelper.verifyTransaction(context, req.transactionId, req.amount)
-            }
-        } else {
-            scope.launch {
-                snackbarHostState.showSnackbar("ইনবক্স থেকে এসএমএস যাচাই করতে READ_SMS পারমিশন প্রয়োজন।")
-            }
-        }
-    }
-
-    fun performSmsCheck(req: PaymentRequest) {
-        verifyingRequest = req
-        if (SmsVerificationHelper.hasSmsPermission(context)) {
-            activeVerificationResult = SmsVerificationHelper.verifyTransaction(context, req.transactionId, req.amount)
-        } else {
-            smsPermissionLauncher.launch(android.Manifest.permission.READ_SMS)
-        }
-    }
 
     fun loadRequests() {
         scope.launch {
@@ -563,9 +534,6 @@ fun PaymentApprovalScreen(
                                     rejectionReasonInput = ""
                                     requestToReject = req
                                 },
-                                onVerifySmsClick = {
-                                    performSmsCheck(req)
-                                },
                                 onAdjustBalanceClick = { email ->
                                     emailToAdjustBalance = email
                                 }
@@ -755,158 +723,6 @@ fun PaymentApprovalScreen(
         )
     }
 
-    // SMS Verification Result Dialog
-    if (activeVerificationResult != null && verifyingRequest != null) {
-        val result = activeVerificationResult!!
-        val req = verifyingRequest!!
-        AlertDialog(
-            onDismissRequest = {
-                activeVerificationResult = null
-                verifyingRequest = null
-            },
-            icon = {
-                Icon(
-                    imageVector = if (result.isFound) {
-                        if (result.isAmountMatching == false) Icons.Default.Warning else Icons.Default.CheckCircle
-                    } else Icons.Default.Cancel,
-                    contentDescription = null,
-                    tint = if (result.isFound) {
-                        if (result.isAmountMatching == false) Color(0xFFF59E0B) else Color(0xFF10B981)
-                    } else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = if (result.isFound) "ইনবক্সে এসএমএস পাওয়া গেছে!" else "এসএমএস পাওয়া যায়নি",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (result.isFound) {
-                        Surface(
-                            color = if (result.isAmountMatching == false) Color(0xFFFEF3C7) else Color(0xFFECFDF5),
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (result.isAmountMatching == false) Color(0xFFF59E0B) else Color(0xFF10B981)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = if (result.isAmountMatching == false) "⚠️ টাকার পরিমাণে অমিল!" else "✅ ট্রানজেকশন মিলেছে",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = if (result.isAmountMatching == false) Color(0xFFB45309) else Color(0xFF047857)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "প্রেরক (Sender): ${result.sender}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.Black.copy(alpha = 0.8f)
-                                )
-                                Text(
-                                    text = "প্রাপ্তির সময়: ${result.date}",
-                                    fontSize = 11.5.sp,
-                                    color = Color.Black.copy(alpha = 0.6f)
-                                )
-                                if (result.extractedAmount != null) {
-                                    Text(
-                                        text = "এসএমএসে প্রাপ্ত টাকা: ৳${"%.2f".format(result.extractedAmount)} (রিকোয়েস্টে: ৳${"%.2f".format(result.expectedAmount)})",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (result.isAmountMatching == false) Color(0xFFB45309) else Color(0xFF047857)
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    text = "আসল এসএমএস (SMS Body):",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = result.body,
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = result.errorMessage ?: "ইনবক্সে '${req.transactionId}' ট্রানজেকশন আইডির কোনো এসএমএস নেই।",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "পরামর্শ: নিশ্চিত করুন যে বিকাশ/নগদ এর নোটিফিকেশন এসএমএস এই ফোনে এসেছে এবং ব্যবহারকারী সঠিক TrxID দিয়েছে।",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                if (result.isFound) {
-                    Button(
-                        onClick = {
-                            activeVerificationResult = null
-                            requestToApprove = req
-                            verifyingRequest = null
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
-                    ) {
-                        Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("অনুমোদনে যান")
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            activeVerificationResult = null
-                            verifyingRequest = null
-                        }
-                    ) {
-                        Text("ঠিক আছে")
-                    }
-                }
-            },
-            dismissButton = {
-                if (result.isFound) {
-                    TextButton(
-                        onClick = {
-                            activeVerificationResult = null
-                            verifyingRequest = null
-                        }
-                    ) {
-                        Text("বন্ধ করুন")
-                    }
-                }
-            }
-        )
-    }
-
     // Direct Email Balance Adjustment Input Dialog
     if (showDirectEmailAdjustDialog) {
         AlertDialog(
@@ -1057,7 +873,6 @@ private fun PaymentRequestCard(
     onCopyTrx: (String) -> Unit,
     onApproveClick: () -> Unit,
     onRejectClick: () -> Unit,
-    onVerifySmsClick: () -> Unit,
     onAdjustBalanceClick: ((String) -> Unit)? = null
 ) {
     val methodColor = when (request.method.lowercase()) {
@@ -1277,29 +1092,6 @@ private fun PaymentRequestCard(
                                 contentDescription = "কপি করুন",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = onVerifySmsClick,
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color(0xFF0284C7).copy(alpha = 0.15f),
-                                contentColor = Color(0xFF0284C7)
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "এসএমএস চেক",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
