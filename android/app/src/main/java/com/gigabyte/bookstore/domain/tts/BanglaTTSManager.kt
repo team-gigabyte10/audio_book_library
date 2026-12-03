@@ -29,6 +29,7 @@ class BanglaTTSManager(
         val text: String,
         val chunkIndex: Int,
         val preferMaleVoice: Boolean,
+        val manageAudioFocus: Boolean = true,
         val isFallbackRetry: Boolean = false
     )
 
@@ -429,7 +430,12 @@ class BanglaTTSManager(
         }
     }
 
-    fun speakChunk(text: String, chunkIndex: Int, preferMaleVoice: Boolean = false): Boolean {
+    fun speakChunk(
+        text: String,
+        chunkIndex: Int,
+        preferMaleVoice: Boolean = false,
+        manageAudioFocus: Boolean = true
+    ): Boolean {
         val safeText = TtsAudioHelper.clampForTtsLimit(text)
         if (safeText.isBlank()) return false
         reinitAttemptsForPending = 0
@@ -438,6 +444,7 @@ class BanglaTTSManager(
                 text = safeText,
                 chunkIndex = chunkIndex,
                 preferMaleVoice = preferMaleVoice,
+                manageAudioFocus = manageAudioFocus,
                 isFallbackRetry = false
             )
         )
@@ -454,8 +461,10 @@ class BanglaTTSManager(
             return false
         }
 
-        // Request media audio focus and warn user if phone media volume is muted (0)
-        TtsAudioHelper.requestSpeechAudioFocus(context)
+        // Request media audio focus only when caller doesn't already own primary AudioFocus (e.g. AudiobookPlayer)
+        if (request.manageAudioFocus) {
+            TtsAudioHelper.requestSpeechAudioFocus(context)
+        }
         TtsAudioHelper.warnIfMediaVolumeMuted(context)
 
         if (request.preferMaleVoice) {

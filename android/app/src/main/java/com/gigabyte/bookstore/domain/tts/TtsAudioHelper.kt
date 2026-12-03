@@ -39,9 +39,21 @@ object TtsAudioHelper {
     @Volatile
     private var lastMutedToastAtMs: Long = 0L
 
+    @Volatile
+    private var primaryAudioFocusHeld: Boolean = false
+
     private var activeFocusRequest: Any? = null
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
         // Transient ducking / focus notifications are handled gracefully by the system mixer.
+    }
+
+    /**
+     * Marks whether the app's primary long-form player ([AppAudioFocusManager]) already holds
+     * AUDIOFOCUS_GAIN, preventing a second transient focus request from triggering focus-loss
+     * against our own audiobook player.
+     */
+    fun setPrimaryAudioFocusHeld(held: Boolean) {
+        primaryAudioFocusHeld = held
     }
 
     /**
@@ -173,7 +185,9 @@ object TtsAudioHelper {
      * do not leave TTS silent or suppressed.
      */
     fun requestSpeechAudioFocus(context: Context): Boolean {
+        if (primaryAudioFocusHeld) return true
         return synchronized(focusLock) {
+            if (primaryAudioFocusHeld) return@synchronized true
             runCatching {
                 val audioManager = context.applicationContext
                     .getSystemService(Context.AUDIO_SERVICE) as? AudioManager

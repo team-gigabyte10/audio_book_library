@@ -228,7 +228,7 @@ class AudiobookPlayer(
         )
 
         audioFocusManager.requestFocus()
-        ttsManager.speakChunk(chunk.text, chunkIndex)
+        ttsManager.speakChunk(chunk.text, chunkIndex, manageAudioFocus = false)
         saveCurrentPosition()
         startForegroundServiceNotification()
     }

@@ -26,11 +26,16 @@ class AppAudioFocusManager(
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasAudioFocus = false
+                com.gigabyte.bookstore.domain.tts.TtsAudioHelper.setPrimaryAudioFocusHeld(false)
                 onPauseRequested()
             }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                com.gigabyte.bookstore.domain.tts.TtsAudioHelper.setPrimaryAudioFocusHeld(true)
+            }
+            // Do not hard-pause audiobook on AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK (e.g., short notification chime)
         }
     }
 
@@ -43,6 +48,10 @@ class AppAudioFocusManager(
     }
 
     fun requestFocus(): Boolean {
+        if (hasAudioFocus) {
+            com.gigabyte.bookstore.domain.tts.TtsAudioHelper.setPrimaryAudioFocusHeld(true)
+            return true
+        }
         val manager = audioManager ?: return true
         val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -68,6 +77,7 @@ class AppAudioFocusManager(
 
         val granted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         hasAudioFocus = granted
+        com.gigabyte.bookstore.domain.tts.TtsAudioHelper.setPrimaryAudioFocusHeld(granted)
         if (granted) {
             registerNoisyReceiver()
         }
@@ -76,6 +86,7 @@ class AppAudioFocusManager(
 
     fun abandonFocus() {
         unregisterNoisyReceiver()
+        com.gigabyte.bookstore.domain.tts.TtsAudioHelper.setPrimaryAudioFocusHeld(false)
         if (!hasAudioFocus) return
         hasAudioFocus = false
         val manager = audioManager ?: return
