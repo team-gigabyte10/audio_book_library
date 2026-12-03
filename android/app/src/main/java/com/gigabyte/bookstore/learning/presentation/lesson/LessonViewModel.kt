@@ -60,8 +60,15 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
     val koreanAvailable: StateFlow<Boolean?> = engine.koreanAvailable
     val arabicMaleVoiceAvailable: StateFlow<Boolean?> = engine.arabicMaleVoiceAvailable
     val quranReciter: StateFlow<String> = preferences.learnQuranReciter
+    val quranArabicFontSize: StateFlow<Int> = preferences.quranArabicFontSize
     val urFemaleSpeaker: StateFlow<Boolean> = preferences.learnUrFemaleSpeaker
     val hiFemaleSpeaker: StateFlow<Boolean> = preferences.learnHiFemaleSpeaker
+
+    private val _singleSpeakingItemId = MutableStateFlow<String?>(null)
+    val singleSpeakingItemId: StateFlow<String?> = _singleSpeakingItemId.asStateFlow()
+
+    fun increaseQuranFontSize() = preferences.setQuranArabicFontSize(quranArabicFontSize.value + 2)
+    fun decreaseQuranFontSize() = preferences.setQuranArabicFontSize(quranArabicFontSize.value - 2)
     val isUrdu: Boolean = lessonId.startsWith("ur-")
     val isHindi: Boolean = lessonId.startsWith("hi-")
     val isGerman: Boolean = lessonId.startsWith("de-")
@@ -145,14 +152,27 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
     }
 
     fun togglePlayPause() {
-        if (player.state.value.isPlaying) player.pause() else play()
+        if (player.state.value.isPlaying) {
+            pause()
+        } else {
+            play()
+        }
     }
 
-    fun next() = player.nextItem()
+    fun next() {
+        _singleSpeakingItemId.value = null
+        player.nextItem()
+    }
 
-    fun previous() = player.previousItem()
+    fun previous() {
+        _singleSpeakingItemId.value = null
+        player.previousItem()
+    }
 
-    fun jumpTo(item: Int) = player.jumpToItem(item)
+    fun jumpTo(item: Int) {
+        _singleSpeakingItemId.value = null
+        player.jumpToItem(item)
+    }
 
     fun setMode(mode: LessonMode) {
         if (mode == LessonMode.SPEAK) {
@@ -163,7 +183,10 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
         rebuildQueue(player.state.value.itemIndex)
     }
 
-    fun pause() = player.pause()
+    fun pause() {
+        _singleSpeakingItemId.value = null
+        player.pause()
+    }
 
     val targetLang: SpeechLang
         get() = targetLangForId(lessonId)
@@ -201,6 +224,7 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
         val targetItemId = itemId ?: if (isQuran || isRegionalBangla) {
             _uiState.value.content?.items?.firstOrNull { it.target == text }?.id
         } else null
+        _singleSpeakingItemId.value = targetItemId
         player.speakOnce(
             text = text,
             lang = targetLang,
@@ -246,6 +270,7 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
     }
 
     private fun play() {
+        _singleSpeakingItemId.value = null
         // Never talk over an audiobook.
         if (app.player.playbackState.value.isPlaying) app.player.pause()
         player.play()

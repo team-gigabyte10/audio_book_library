@@ -105,7 +105,8 @@ class QuranRecitationPlayer(private val context: Context) {
 
     private suspend fun playFromSource(rate: Float, configure: (MediaPlayer) -> Unit): Boolean {
         stop()
-        val result = withTimeoutOrNull(45_000L) {
+        // 120s timeout so long ayahs like Ayatul Kursi never cut off at slow 0.72x Tartil speed
+        val result = withTimeoutOrNull(120_000L) {
             suspendCancellableCoroutine<Boolean> { cont ->
                 val player = MediaPlayer()
                 activePlayer = player

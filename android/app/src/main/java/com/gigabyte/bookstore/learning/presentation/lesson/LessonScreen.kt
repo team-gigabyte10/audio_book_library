@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -138,9 +142,12 @@ fun LessonScreen(
     val koreanAvailable by viewModel.koreanAvailable.collectAsStateWithLifecycle()
     val arabicMaleVoiceAvailable by viewModel.arabicMaleVoiceAvailable.collectAsStateWithLifecycle()
     val quranReciter by viewModel.quranReciter.collectAsStateWithLifecycle()
+    val quranArabicFontSize by viewModel.quranArabicFontSize.collectAsStateWithLifecycle()
+    val singleSpeakingItemId by viewModel.singleSpeakingItemId.collectAsStateWithLifecycle()
     val urFemaleSpeaker by viewModel.urFemaleSpeaker.collectAsStateWithLifecycle()
     val hiFemaleSpeaker by viewModel.hiFemaleSpeaker.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var showSettings by remember { mutableStateOf(false) }
 
     // Keep the screen on while the lesson is playing.
@@ -295,7 +302,23 @@ fun LessonScreen(
                     val items = content.items
                     val index = playerState.itemIndex.coerceIn(0, items.lastIndex)
                     var showFullSurahPage by remember(content.lesson.id) {
-                        mutableStateOf(viewModel.isQuran && (content.lesson.id.contains("u09") || items.size > 8))
+                        mutableStateOf(
+                            viewModel.isQuran && (
+                                content.lesson.id.contains("u07") ||
+                                    content.lesson.id.contains("u08") ||
+                                    content.lesson.id.contains("u09") ||
+                                    content.lesson.id.contains("u10") ||
+                                    items.size > 8
+                                )
+                        )
+                    }
+                    val surahListState = rememberLazyListState()
+
+                    LaunchedEffect(index, playerState.isPlaying, showFullSurahPage) {
+                        if (viewModel.isQuran && showFullSurahPage && index in items.indices) {
+                            // Slot 0 is the Surah header banner, so ayah item i sits at LazyColumn index (i + 1)
+                            surahListState.animateScrollToItem(index = (index + 1).coerceAtLeast(0))
+                        }
                     }
 
                     LinearProgressIndicator(
@@ -314,42 +337,170 @@ fun LessonScreen(
                         ) {
                             Text(
                                 if (isDuaLesson) {
-                                    if (showFullSurahPage) "এক পাতায় সকল দুআ পাঠ" else "কার্ড ভিউ"
+                                    if (showFullSurahPage) "এক পাতায় সকল দুআ" else "কার্ড ভিউ"
                                 } else {
-                                    if (showFullSurahPage) "এক পাতায় পূর্ণাঙ্গ সূরা পাঠ" else "আয়াতভিত্তিক কার্ড ভিউ"
+                                    if (showFullSurahPage) "পূর্ণাঙ্গ সূরা পাঠ" else "আয়াত কার্ড ভিউ"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
-                            Surface(
-                                onClick = { showFullSurahPage = !showFullSurahPage },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                                color = if (showFullSurahPage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (showFullSurahPage) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                // Arabic Font Size Zoom Controls (A- / A+)
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Icon(
-                                        imageVector = if (showFullSurahPage) Icons.Default.Headphones else Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        if (showFullSurahPage) "কার্ড ভিউ" else "এক পাতায় দেখুন",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clickable(enabled = quranArabicFontSize > 22) {
+                                                    viewModel.decreaseQuranFontSize()
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "A-",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (quranArabicFontSize > 22) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                            )
+                                        }
+                                        Text(
+                                            "${quranArabicFontSize}",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clickable(enabled = quranArabicFontSize < 38) {
+                                                    viewModel.increaseQuranFontSize()
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "A+",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (quranArabicFontSize < 38) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = { showFullSurahPage = !showFullSurahPage },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (showFullSurahPage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, if (showFullSurahPage) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showFullSurahPage) Icons.Default.Headphones else Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            if (showFullSurahPage) "কার্ড ভিউ" else "এক পাতায় দেখুন",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (showFullSurahPage) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
+                    if (viewModel.isQuran && showFullSurahPage) {
+                        val isDuaLesson = content.lesson.id.contains("u10") || items.any { !it.speaker.isNullOrBlank() }
+                        LazyColumn(
+                            state = surahListState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            item(key = "surah_header") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isDarkTheme) Color(0xFF102A20) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                                    border = BorderStroke(1.dp, if (isDarkTheme) Color(0xFF34D399).copy(alpha = 0.45f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = content.lesson.titleBn ?: content.lesson.titleTarget ?: "",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isDarkTheme) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Text(
+                                                text = if (isDuaLesson) "মোট ${items.size}টি দুআ • সহীহ আরবি উচ্চারণ"
+                                                       else "মোট ${items.size}টি আয়াত • পুরুষ ক্বারীর তিলাওয়াত",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isDarkTheme) Color(0xFFA7F3D0) else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (playerState.isPlaying) Color(0xFF1B5E20) else Color(0xFF455A64),
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(
+                                                text = if (playerState.isPlaying) "▶ তিলাওয়াত চলছে" else "⏸ থেমে আছে",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            itemsIndexed(items, key = { _, ayah -> ayah.id }) { itemIdx, ayahItem ->
+                                val isPlayingNow = (playerState.isPlaying && index == itemIdx) ||
+                                    (singleSpeakingItemId == ayahItem.id)
+                                val isSelected = index == itemIdx
+                                FullSurahAyahItem(
+                                    item = ayahItem,
+                                    index = itemIdx,
+                                    isPlayingNow = isPlayingNow,
+                                    isSelected = isSelected,
+                                    activeStep = if (playerState.isPlaying && index == itemIdx) playerState.currentStep else null,
+                                    arabicFontSizeSp = quranArabicFontSize,
+                                    isDarkTheme = isDarkTheme,
+                                    onPlay = {
+                                        viewModel.jumpTo(itemIdx)
+                                        viewModel.speakText(ayahItem.target, ayahItem.id)
+                                    }
+                                )
+                            }
+                        }
+                    } else {
                     Column(
                         Modifier
                             .weight(1f)
@@ -426,60 +577,7 @@ fun LessonScreen(
                             }
                         }
 
-                        if (viewModel.isQuran && showFullSurahPage) {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    val isDuaLesson = content.lesson.id.contains("u10") || items.any { !it.speaker.isNullOrBlank() }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = content.lesson.titleBn ?: content.lesson.titleTarget ?: "",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = if (isDuaLesson) "মোট ${items.size}টি দুআ • সহীহ আরবি উচ্চারণ"
-                                                   else "মোট ${items.size}টি আয়াত • পুরুষ ক্বারীর তিলাওয়াত",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                    Surface(
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                        color = if (playerState.isPlaying) Color(0xFF1B5E20) else Color(0xFF455A64),
-                                        contentColor = Color.White
-                                    ) {
-                                        Text(
-                                            text = if (playerState.isPlaying) "▶ তিলাওয়াত চলছে" else "⏸ থেমে আছে",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            items.forEachIndexed { itemIdx, ayahItem ->
-                                FullSurahAyahItem(
-                                    item = ayahItem,
-                                    index = itemIdx,
-                                    isActive = playerState.isPlaying && index == itemIdx,
-                                    onPlay = {
-                                        viewModel.jumpTo(itemIdx)
-                                        viewModel.speakText(ayahItem.target, ayahItem.id)
-                                    }
-                                )
-                            }
-                        } else {
+                        run {
                             Text(
                                 "${index + 1} / ${items.size}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -510,7 +608,9 @@ fun LessonScreen(
                                     onSpeakText = { viewModel.speakText(it) },
                                     onSpeakPronunciation = { viewModel.speakPronunciation(it) },
                                     onSpeakMeaning = { viewModel.speakMeaning(it) },
-                                    isFemaleSpeaker = if (viewModel.isHindi) hiFemaleSpeaker else (urFemaleSpeaker ?: false)
+                                    isFemaleSpeaker = if (viewModel.isHindi) hiFemaleSpeaker else (urFemaleSpeaker ?: false),
+                                    quranArabicFontSizeSp = quranArabicFontSize,
+                                    isDarkTheme = isDarkTheme
                                 )
                                 if (viewModel.isRegionalBangla) {
                                     val comparisonGroup = remember(items, currentItem.conceptId) {
@@ -553,6 +653,7 @@ fun LessonScreen(
                                 )
                             }
                         }
+                    }
                     }
 
                     if (playerState.isFinished || index == items.lastIndex || (viewModel.isQuran && showFullSurahPage)) {
@@ -645,26 +746,75 @@ private fun IntroPanel(intro: String?, structure: List<String>, onStart: () -> U
 private fun FullSurahAyahItem(
     item: LessonItem,
     index: Int,
-    isActive: Boolean,
+    isPlayingNow: Boolean,
+    isSelected: Boolean,
+    activeStep: PlaybackStep?,
+    arabicFontSizeSp: Int,
+    isDarkTheme: Boolean,
     onPlay: () -> Unit
 ) {
     val isAyahTilawat = remember(item.id) { QuranAudioCatalog.audioRefForItem(item.id) != null }
-    val cardBg = if (isActive) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surface
-    val borderCol = if (isActive) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val borderWidth = if (isActive) 2.dp else 1.dp
+    val speakingStep = activeStep as? PlaybackStep.Speak
+    val speakingBn = isPlayingNow && speakingStep?.lang == SpeechLang.BN
+    val speakingArabic = isPlayingNow && (speakingStep == null || speakingStep.lang != SpeechLang.BN)
+
+    // Guaranteed high-contrast Light & Dark theme palette (fixes white-on-light-green dark mode bug)
+    val cardBg = when {
+        isPlayingNow && isDarkTheme -> Color(0xFF0E2A20)
+        isPlayingNow -> Color(0xFFE6F4EA)
+        isSelected && isDarkTheme -> Color(0xFF14231F)
+        isSelected -> Color(0xFFF3FAF5)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val borderCol = when {
+        isPlayingNow && isDarkTheme -> Color(0xFF34D399)
+        isPlayingNow -> Color(0xFF1B5E20)
+        isSelected && isDarkTheme -> Color(0xFF34D399).copy(alpha = 0.55f)
+        isSelected -> Color(0xFF2E7D32).copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    val borderWidth = if (isPlayingNow) 2.dp else if (isSelected) 1.5.dp else 1.dp
+
+    val arabicTextColor = when {
+        isDarkTheme -> Color(0xFFF8FAFC)
+        isPlayingNow -> Color(0xFF062112)
+        else -> Color(0xFF0F172A)
+    }
+    val arabicBoxBg = when {
+        speakingArabic && isDarkTheme -> Color(0xFF143D2D)
+        speakingArabic -> Color(0xFFD2EED9)
+        isDarkTheme -> Color(0xFF1A2522).copy(alpha = 0.55f)
+        else -> Color(0xFFF8FBF9)
+    }
+    val pronTextColor = when {
+        isDarkTheme && isPlayingNow -> Color(0xFFA7F3D0)
+        isDarkTheme -> Color(0xFFCBD5E1)
+        isPlayingNow -> Color(0xFF1E3A2F)
+        else -> Color(0xFF334155)
+    }
+    val translationTextColor = when {
+        isDarkTheme -> Color(0xFFF1F5F9)
+        else -> Color(0xFF0F172A)
+    }
+    val badgeBg = if (isDarkTheme) Color(0xFF134E4A) else Color(0xFFE8F5E9)
+    val badgeBorder = if (isDarkTheme) Color(0xFF34D399).copy(alpha = 0.5f) else Color(0xFF81C784)
+    val badgeText = if (isDarkTheme) Color(0xFFA7F3D0) else Color(0xFF1B5E20)
+    val accentIconTint = if (isDarkTheme) {
+        if (isPlayingNow) Color(0xFF34D399) else Color(0xFF5EEAD4)
+    } else {
+        if (isPlayingNow) Color(0xFF1B5E20) else Color(0xFF00796B)
+    }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = cardBg),
-        border = androidx.compose.foundation.BorderStroke(borderWidth, borderCol),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 4.dp else 1.dp)
+        border = BorderStroke(borderWidth, borderCol),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isPlayingNow) 4.dp else 1.dp)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -674,11 +824,12 @@ private fun FullSurahAyahItem(
                 val isDuaItem = !item.speaker.isNullOrBlank() || item.id.contains("u10")
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                        color = if (isActive) Color(0xFF1B5E20) else Color(0xFF00796B),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isPlayingNow) Color(0xFF1B5E20) else Color(0xFF00796B),
                         contentColor = Color.White
                     ) {
                         Text(
@@ -688,31 +839,44 @@ private fun FullSurahAyahItem(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    if (isAyahTilawat && !isDuaItem) {
+                    if (isPlayingNow) {
                         Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            color = Color(0xFFE8F5E9),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF81C784))
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (speakingBn) Color(0xFF0369A1) else Color(0xFF15803D),
+                            contentColor = Color.White
+                        ) {
+                            Text(
+                                text = if (speakingBn) "📖 অর্থ চলছে" else "🔊 তিলাওয়াত চলছে",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (isAyahTilawat && !isDuaItem) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, badgeBorder)
                         ) {
                             Text(
                                 "🎙️ ক্বারীর তিলাওয়াত",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20),
+                                color = badgeText,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     } else if (isDuaItem) {
                         Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            color = Color(0xFFE8F5E9),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF81C784))
+                            shape = RoundedCornerShape(6.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, badgeBorder)
                         ) {
                             Text(
                                 "🎙️ সহীহ মশ্‌ক",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20),
+                                color = badgeText,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -726,40 +890,65 @@ private fun FullSurahAyahItem(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                         contentDescription = "তিলাওয়াত শুনুন",
-                        tint = if (isActive) Color(0xFF1B5E20) else Color(0xFF00796B)
+                        tint = accentIconTint
                     )
                 }
             }
 
-            Text(
-                text = item.target,
-                style = quranTextStyle(26.sp, bold = true),
-                textAlign = TextAlign.Right,
+            // Crisp Framed Mushaf Arabic Container
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = arabicBoxBg,
+                border = if (speakingArabic) BorderStroke(1.dp, borderCol.copy(alpha = 0.7f)) else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onPlay)
-            )
+            ) {
+                Text(
+                    text = item.target,
+                    style = quranTextStyle(arabicFontSizeSp.sp).copy(color = arabicTextColor),
+                    textAlign = TextAlign.Right,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
 
             if (!item.bnPron.isNullOrBlank()) {
                 val cleanPron = if (item.bnPron.contains(" · ")) item.bnPron.substringAfter(" · ").trim() else item.bnPron.trim()
-                if (cleanPron.isNotBlank()) {
+                if (cleanPron.isNotBlank() && !isPlaceholderQuranPronunciation(cleanPron)) {
                     Text(
                         text = "উচ্চারণ: $cleanPron",
-                        style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF37474F)),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = pronTextColor,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
             if (!item.bn.isNullOrBlank()) {
-                Text(
-                    text = "অনুবাদ: ${item.bn.trim()}",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (speakingBn) {
+                        if (isDarkTheme) Color(0xFF0C4A6E).copy(alpha = 0.55f) else Color(0xFFE0F2FE)
+                    } else Color.Transparent,
                     modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    Text(
+                        text = "অনুবাদ: ${item.bn.trim()}",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (speakingBn) FontWeight.Bold else FontWeight.Medium,
+                            lineHeight = 23.sp,
+                            color = translationTextColor
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (speakingBn) 8.dp else 0.dp, vertical = if (speakingBn) 6.dp else 0.dp)
+                    )
+                }
             }
         }
     }
@@ -776,7 +965,9 @@ private fun ItemCard(
     onSpeakText: (String) -> Unit = {},
     onSpeakPronunciation: (String) -> Unit = {},
     onSpeakMeaning: (String) -> Unit = {},
-    isFemaleSpeaker: Boolean = false
+    isFemaleSpeaker: Boolean = false,
+    quranArabicFontSizeSp: Int = 28,
+    isDarkTheme: Boolean = false
 ) {
     val speakingBn = (currentStep as? PlaybackStep.Speak)?.lang == SpeechLang.BN
     val speakingTarget = (currentStep as? PlaybackStep.Speak)?.let { it.lang != SpeechLang.BN } ?: false
@@ -787,6 +978,9 @@ private fun ItemCard(
             if (isQuranItem(item.id)) {
                 val isDuaItem = !item.speaker.isNullOrBlank() || item.id.contains("u10")
                 val isAyahTilawat = QuranAudioCatalog.audioRefForItem(item.id) != null
+                val chipBg = if (isDarkTheme) Color(0xFF102A20) else Color(0xFFE8F5E9)
+                val chipBorder = if (isDarkTheme) Color(0xFF34D399).copy(alpha = 0.55f) else Color(0xFF81C784)
+                val chipText = if (isDarkTheme) Color(0xFFA7F3D0) else Color(0xFF1B5E20)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -794,22 +988,22 @@ private fun ItemCard(
                     if (!item.speaker.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFE8F5E9),
-                            border = BorderStroke(1.dp, Color(0xFF2E7D32))
+                            color = chipBg,
+                            border = BorderStroke(1.dp, if (isDarkTheme) Color(0xFF34D399) else Color(0xFF2E7D32))
                         ) {
                             Text(
                                 "🤲 ${item.speaker}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20),
+                                color = chipText,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFE8F5E9),
-                        border = BorderStroke(1.dp, Color(0xFF81C784))
+                        color = chipBg,
+                        border = BorderStroke(1.dp, chipBorder)
                     ) {
                         Text(
                             if (isDuaItem) "🎙️ সহীহ মশ্‌ক ও উচ্চারণ"
@@ -817,7 +1011,7 @@ private fun ItemCard(
                             else "🎙️ পুরুষ উস্তাদ মশ্‌ক (পুরুষ কণ্ঠ)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1B5E20),
+                            color = chipText,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -974,30 +1168,88 @@ private fun ItemCard(
                     }
                 }
             if (revealTarget) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isUrduItem(item.id)) {
-                        Text(
-                            item.target,
-                            style = urduTextStyle(28.sp, bold = true),
-                            modifier = Modifier.weight(1f).clickable(onClick = onSpeakTarget)
-                        )
-                    } else if (isQuranItem(item.id)) {
-                        Text(
-                            item.target,
-                            style = quranTextStyle(28.sp, bold = true),
-                            modifier = Modifier.weight(1f).clickable(onClick = onSpeakTarget)
-                        )
-                    } else {
-                        Text(
-                            item.target,
-                            fontSize = 26.sp,
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f).clickable(onClick = onSpeakTarget)
-                        )
+                if (isQuranItem(item.id)) {
+                    val quranBoxBg = when {
+                        speakingTarget && isDarkTheme -> Color(0xFF0E2A20)
+                        speakingTarget -> Color(0xFFE6F4EA)
+                        isDarkTheme -> Color(0xFF15221E)
+                        else -> Color(0xFFF6FBF8)
                     }
-                    IconButton(onClick = onSpeakTarget) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "শুনুন")
+                    val quranBoxBorder = when {
+                        speakingTarget && isDarkTheme -> Color(0xFF34D399)
+                        speakingTarget -> Color(0xFF1B5E20)
+                        isDarkTheme -> Color(0xFF34D399).copy(alpha = 0.35f)
+                        else -> Color(0xFF81C784).copy(alpha = 0.55f)
+                    }
+                    val quranTextColor = if (isDarkTheme) Color(0xFFF8FAFC) else Color(0xFF062112)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = quranBoxBg,
+                        border = BorderStroke(if (speakingTarget) 2.dp else 1.dp, quranBoxBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (speakingTarget) Color(0xFF15803D) else Color(0xFF00796B)
+                                ) {
+                                    Text(
+                                        text = if (speakingTarget) "🔊 আরবি তিলাওয়াত চলছে" else "📖 আরবি আয়াত",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onSpeakTarget,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = "শুনুন",
+                                        tint = if (isDarkTheme) Color(0xFF34D399) else Color(0xFF1B5E20)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.target,
+                                style = quranTextStyle(quranArabicFontSizeSp.sp).copy(color = quranTextColor),
+                                textAlign = TextAlign.Right,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onSpeakTarget)
+                            )
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isUrduItem(item.id)) {
+                            Text(
+                                item.target,
+                                style = urduTextStyle(28.sp, bold = true),
+                                modifier = Modifier.weight(1f).clickable(onClick = onSpeakTarget)
+                            )
+                        } else {
+                            Text(
+                                item.target,
+                                fontSize = 26.sp,
+                                lineHeight = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).clickable(onClick = onSpeakTarget)
+                            )
+                        }
+                        IconButton(onClick = onSpeakTarget) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "শুনুন")
+                        }
                     }
                 }
                 speakingRate?.let {
@@ -1012,6 +1264,8 @@ private fun ItemCard(
                         PinyinToneConverter.toToneMarks(rawReading)
                     } else rawReading
                     val pronPart = if (hasReading) rawPron.substringAfter(" · ").trim() else rawPron.trim()
+                    val showPronPart = pronPart.isNotBlank() &&
+                        !(isQuranItem(item.id) && isPlaceholderQuranPronunciation(pronPart))
 
                     if (!readingPart.isNullOrBlank()) {
                         Surface(
@@ -1063,11 +1317,14 @@ private fun ItemCard(
                         }
                     }
 
-                    if (pronPart.isNotBlank()) {
+                    if (showPronPart) {
+                        val pronAccent = if (isDarkTheme) Color(0xFFFCA5A5) else Color(0xFFC62828)
+                        val pronBg = if (isDarkTheme) Color(0xFF3F1D1D).copy(alpha = 0.55f) else Color(0xFFC62828).copy(alpha = 0.08f)
+                        val pronBorder = if (isDarkTheme) Color(0xFFFCA5A5).copy(alpha = 0.35f) else Color(0xFFC62828).copy(alpha = 0.25f)
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFC62828).copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, Color(0xFFC62828).copy(alpha = 0.25f)),
+                            color = pronBg,
+                            border = BorderStroke(1.dp, pronBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1083,13 +1340,13 @@ private fun ItemCard(
                                         text = "🗣️ উচ্চারণ: ",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFC62828)
+                                        color = pronAccent
                                     )
                                     Text(
                                         text = pronPart,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFC62828)
+                                        color = pronAccent
                                     )
                                 }
                                 IconButton(
@@ -1099,7 +1356,7 @@ private fun ItemCard(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = "উচ্চারণ শুনুন",
-                                        tint = Color(0xFFC62828),
+                                        tint = pronAccent,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1648,12 +1905,16 @@ private fun SettingsSheet(
 
         // 4. Quran Reciter Selection (if Quran course)
         if (isQuran) {
+            val isDarkSheet = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val qariAccent = if (isDarkSheet) Color(0xFF6EE7B7) else Color(0xFF1B5E20)
+            val qariCardBg = if (isDarkSheet) Color(0xFF102A20).copy(alpha = 0.7f) else Color(0xFF1B5E20).copy(alpha = 0.05f)
+            val qariCardBorder = if (isDarkSheet) Color(0xFF34D399).copy(alpha = 0.4f) else Color(0xFF1B5E20).copy(alpha = 0.25f)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF1B5E20).copy(alpha = 0.05f)
+                    containerColor = qariCardBg
                 ),
-                border = BorderStroke(1.dp, Color(0xFF1B5E20).copy(alpha = 0.25f)),
+                border = BorderStroke(1.dp, qariCardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1678,7 +1939,7 @@ private fun SettingsSheet(
                                 "কারী নির্বাচন (তিলাওয়াতকারী — পুরুষ কণ্ঠ)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20)
+                                color = qariAccent
                             )
                             Text(
                                 "কুরআন পাঠ শেখার জন্য পছন্দের ক্বারীর তিলাওয়াত বেছে নিন",
@@ -1692,10 +1953,12 @@ private fun SettingsSheet(
                         val isSelected = quranReciterId.equals(reciter.id, ignoreCase = true)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) Color(0xFF1B5E20).copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                            color = if (isSelected) {
+                                if (isDarkSheet) Color(0xFF143D2D) else Color(0xFF1B5E20).copy(alpha = 0.12f)
+                            } else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) Color(0xFF1B5E20) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                color = if (isSelected) qariAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1715,7 +1978,7 @@ private fun SettingsSheet(
                                         reciter.titleBn,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = 14.sp,
-                                        color = if (isSelected) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                        color = if (isSelected) qariAccent else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         reciter.subtitleBn,

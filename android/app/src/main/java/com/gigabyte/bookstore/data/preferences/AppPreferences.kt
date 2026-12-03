@@ -33,6 +33,15 @@ class AppPreferences(context: Context) {
     private val _readerFontSize = MutableStateFlow(prefs.getInt(KEY_READER_FONT_SIZE, 18))
     val readerFontSize: StateFlow<Int> = _readerFontSize.asStateFlow()
 
+    private val _quranArabicFontSize = MutableStateFlow(prefs.getInt("quran_arabic_font_size", 28).coerceIn(22, 38))
+    val quranArabicFontSize: StateFlow<Int> = _quranArabicFontSize.asStateFlow()
+
+    fun setQuranArabicFontSize(sizeSp: Int) {
+        val clamped = sizeSp.coerceIn(22, 38)
+        prefs.edit().putInt("quran_arabic_font_size", clamped).apply()
+        _quranArabicFontSize.value = clamped
+    }
+
     private val _selectedVoiceId = MutableStateFlow(prefs.getString(KEY_SELECTED_VOICE_ID, "voice_natural_clear") ?: "voice_natural_clear")
     val selectedVoiceId: StateFlow<String> = _selectedVoiceId.asStateFlow()
 
