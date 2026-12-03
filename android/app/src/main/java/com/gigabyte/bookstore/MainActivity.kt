@@ -1,5 +1,6 @@
 package com.gigabyte.bookstore
 
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,6 +22,7 @@ import com.gigabyte.bookstore.ui.theme.BanglaAudiobookTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         val app = application as BanglaAudiobookApp
         setContent {
             val themeMode by app.preferences.themeMode.collectAsStateWithLifecycle()

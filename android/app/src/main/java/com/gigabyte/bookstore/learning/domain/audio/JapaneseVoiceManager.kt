@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import java.util.Locale
 
 enum class JapaneseVoiceGender(val id: String, val titleBn: String, val icon: String) {
@@ -22,39 +23,39 @@ enum class JapaneseVoiceGender(val id: String, val titleBn: String, val icon: St
 object JapaneseVoiceManager {
 
     /**
-     * Creates standard speech-optimized audio attributes for clearer vocal delivery.
+     * Creates standard media-stream speech audio attributes so volume keys and Bluetooth work
+     * reliably across all Android OEMs (never muted Accessibility stream).
      */
     fun createAudioAttributes(): AudioAttributes {
-        return AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
+        return TtsAudioHelper.createSpeechAudioAttributes()
     }
 
     /**
-     * Resolves the best available Japanese voice on the device based on the user's selected gender.
+     * Resolves the best available installed Japanese voice on the device based on the user's selected gender.
+     * Strongly prefers installed offline local voices so audio never fails silently offline.
      */
     fun selectBestVoice(tts: TextToSpeech, gender: JapaneseVoiceGender): Voice? {
         val voices = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet())
-        val jaVoices = voices.filter { it.locale.language == Locale.JAPANESE.language }
+        val jaVoices = voices.filter { it.locale?.language == Locale.JAPANESE.language }
         if (jaVoices.isEmpty()) return null
 
-        // Exclude voices explicitly marked as not installed
-        val installedVoices = jaVoices.filterNot {
-            it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-        }
-        val candidatePool = if (installedVoices.isNotEmpty()) installedVoices else jaVoices
+        // Exclude voices explicitly marked as not installed; return null so setLanguage(locale) can handle fallback
+        val installedVoices = jaVoices.filter { TtsAudioHelper.isVoiceInstalled(it) }
+        if (installedVoices.isEmpty()) return null
+
+        val offlineVoices = installedVoices.filter { TtsAudioHelper.isOfflineVoice(it) }
+        val candidatePool = if (offlineVoices.isNotEmpty()) offlineVoices else installedVoices
 
         return when (gender) {
             JapaneseVoiceGender.FEMALE -> {
                 candidatePool.filter { isFemaleVoice(it) }
                     .maxByOrNull { rateVoiceClarity(it) }
-                    ?: candidatePool.firstOrNull()
+                    ?: candidatePool.maxByOrNull { rateVoiceClarity(it) }
             }
             JapaneseVoiceGender.MALE -> {
                 candidatePool.filter { isMaleVoice(it) }
                     .maxByOrNull { rateVoiceClarity(it) }
-                    ?: candidatePool.firstOrNull()
+                    ?: candidatePool.maxByOrNull { rateVoiceClarity(it) }
             }
             JapaneseVoiceGender.AUTO -> {
                 candidatePool.maxByOrNull { rateVoiceClarity(it) } ?: candidatePool.firstOrNull()
@@ -90,11 +91,11 @@ object JapaneseVoiceManager {
 
     private fun rateVoiceClarity(voice: Voice): Int {
         var score = voice.quality
-        // Installed offline voices are dependable
-        if (!voice.isNetworkConnectionRequired) score += 30
+        // Installed offline voices are always preferred so playback works reliably without network failures
+        if (TtsAudioHelper.isOfflineVoice(voice)) score += 120
         val name = voice.name.lowercase(Locale.ROOT)
-        // High-definition neural/wavenet voices have higher clarity
-        if (name.contains("network") || name.contains("wavenet") || name.contains("neural")) score += 60
+        // High-definition local neural/wavenet voices have higher clarity
+        if (name.contains("wavenet") || name.contains("neural") || name.contains("hd")) score += 40
         // Well-tuned Google TTS voice models for Japanese
         if (name.contains("htm") || name.contains("jad") || name.contains("jab")) score += 40
         return score
@@ -143,12 +144,7 @@ object JapaneseVoiceManager {
     }
 
     fun openDeviceTtsSettings(context: Context) {
-        val ttsIntent = createTtsSettingsIntent()
-        val success = runCatching { context.startActivity(ttsIntent) }.isSuccess
-        if (!success) {
-            val installIntent = createInstallVoiceIntent()
-            runCatching { context.startActivity(installIntent) }
-        }
+        TtsAudioHelper.openTtsSettings(context)
     }
 }
 

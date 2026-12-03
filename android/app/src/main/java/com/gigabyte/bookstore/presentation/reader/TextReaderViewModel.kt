@@ -11,6 +11,7 @@ import com.gigabyte.bookstore.data.models.PlaybackState
 import com.gigabyte.bookstore.domain.parser.MarkdownCleaner
 import com.gigabyte.bookstore.domain.parser.SentenceChunker
 import com.gigabyte.bookstore.domain.tts.BanglaVoiceProfile
+import com.gigabyte.bookstore.domain.tts.TTSVoiceStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +31,7 @@ class TextReaderViewModel(
     val ttsManager = app.ttsManager
 
     val playbackState: StateFlow<PlaybackState> = player.playbackState
+    val voiceStatus: StateFlow<TTSVoiceStatus> = ttsManager.voiceStatus
     val fontSize: StateFlow<Int> = preferences.readerFontSize
     val allVoices: StateFlow<List<BanglaVoiceProfile>> = ttsManager.allVoices
     val currentVoice: StateFlow<BanglaVoiceProfile> = ttsManager.currentVoice
@@ -107,7 +109,7 @@ class TextReaderViewModel(
             // Lazy loading: Only process initial active chapter upfront, other chapters are loaded lazily on demand
             val initialChunks = if (chapList.isNotEmpty() && idx in chapList.indices) {
                 val chap = chapList[idx]
-                val fullCleanText = "${chap.title}。\n\n" + MarkdownCleaner.cleanForTTS(chap.content)
+                val fullCleanText = "${chap.title}।\n\n" + MarkdownCleaner.cleanForTTS(chap.content)
                 SentenceChunker.splitIntoChunks(fullCleanText)
             } else emptyList()
 
@@ -121,7 +123,7 @@ class TextReaderViewModel(
         map[pageIndex]?.let { return it }
 
         val chap = _chapters.value.getOrNull(pageIndex) ?: return emptyList()
-        val fullCleanText = "${chap.title}。\n\n" + MarkdownCleaner.cleanForTTS(chap.content)
+        val fullCleanText = "${chap.title}।\n\n" + MarkdownCleaner.cleanForTTS(chap.content)
         val chunks = SentenceChunker.splitIntoChunks(fullCleanText)
         val updated = map.toMutableMap()
         updated[pageIndex] = chunks
@@ -193,6 +195,14 @@ class TextReaderViewModel(
 
     fun openTtsSettings() {
         ttsManager.openTtsSettings()
+    }
+
+    fun installGoogleTts() {
+        ttsManager.openGoogleTtsInstall()
+    }
+
+    fun retryTts() {
+        ttsManager.initializeTTS(preferGoogle = true)
     }
 
     fun increaseFontSize() {

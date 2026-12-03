@@ -3,16 +3,21 @@ package com.gigabyte.bookstore.learning.presentation.alphabet
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.preferences.AppPreferences
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceGender
 import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceManager
 import com.gigabyte.bookstore.learning.domain.audio.QuranProsodyFormatter
 import com.gigabyte.bookstore.learning.domain.audio.QuranVoiceManager
 import com.gigabyte.bookstore.learning.domain.audio.TtsStepEngine
 import com.gigabyte.bookstore.learning.domain.model.SpeechLang
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +30,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
-class MultiLangAudioPlayer(context: Context) {
+class MultiLangAudioPlayer(
+    context: Context,
+    private val appPreferences: AppPreferences =
+        (context.applicationContext as? BanglaAudiobookApp)?.preferences ?: AppPreferences(context)
+) {
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private val appPreferences = AppPreferences(context)
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
@@ -39,27 +48,55 @@ class MultiLangAudioPlayer(context: Context) {
     private val _activeSpeakingId = MutableStateFlow<String?>(null)
     val activeSpeakingId: StateFlow<String?> = _activeSpeakingId.asStateFlow()
 
-    private val pending = ConcurrentHashMap<String, () -> Unit>()
+    private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private val counter = AtomicLong()
     private var sequenceJob: Job? = null
 
+    @Volatile
     private var tts: TextToSpeech? = null
+    @Volatile
+    private var readyDeferred = CompletableDeferred<Boolean>()
+    private var boundToGoogleEngine = false
+    private var triedDefaultFallback = false
     private var currentLang: SpeechLang? = null
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        initEngine(preferGoogle = true)
+    }
+
+    private fun initEngine(preferGoogle: Boolean) {
+        if (preferGoogle) {
+            triedDefaultFallback = false
+        }
+        _isReady.value = false
+        currentLang = null
+        if (readyDeferred.isCompleted) {
+            readyDeferred = CompletableDeferred()
+        }
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        val (created, usedGoogle) = TtsAudioHelper.createPreferredTextToSpeech(
+            context = appContext,
+            preferGoogleEngine = preferGoogle
+        ) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 setupEngine()
+            } else if (boundToGoogleEngine && !triedDefaultFallback) {
+                triedDefaultFallback = true
+                initEngine(preferGoogle = false)
             } else {
                 _isReady.value = false
+                if (!readyDeferred.isCompleted) readyDeferred.complete(false)
             }
         }
+        tts = created
+        boundToGoogleEngine = usedGoogle
     }
 
     private fun setupEngine() {
         val engine = tts ?: return
         runCatching {
-            engine.setAudioAttributes(JapaneseVoiceManager.createAudioAttributes())
+            engine.setAudioAttributes(TtsAudioHelper.createSpeechAudioAttributes())
         }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -67,28 +104,29 @@ class MultiLangAudioPlayer(context: Context) {
             }
 
             override fun onDone(utteranceId: String?) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = true)
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = false)
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = false)
             }
 
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = true)
             }
         })
         _isReady.value = true
+        if (!readyDeferred.isCompleted) readyDeferred.complete(true)
     }
 
-    private fun finishUtterance(utteranceId: String?) {
+    private fun finishUtterance(utteranceId: String?, ok: Boolean) {
         if (utteranceId != null) {
-            pending.remove(utteranceId)?.invoke()
+            pending.remove(utteranceId)?.invoke(ok)
         }
         if (pending.isEmpty() && sequenceJob?.isActive != true) {
             _isSpeaking.value = false
@@ -96,9 +134,9 @@ class MultiLangAudioPlayer(context: Context) {
         }
     }
 
-    private fun setLanguage(lang: SpeechLang): Boolean {
+    private fun setLanguage(lang: SpeechLang, forcePlainLocale: Boolean = false): Boolean {
         val engine = tts ?: return false
-        if (currentLang == lang) return true
+        if (!forcePlainLocale && currentLang == lang) return true
 
         val locales = when (lang) {
             SpeechLang.EN -> TtsStepEngine.ENGLISH_LOCALES
@@ -113,30 +151,36 @@ class MultiLangAudioPlayer(context: Context) {
         }
 
         val targetLocale = locales.firstOrNull {
-            val res = engine.isLanguageAvailable(it)
+            val res = runCatching { engine.isLanguageAvailable(it) }
+                .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
             TtsStepEngine.isAvailable(res)
         } ?: locales.firstOrNull() ?: Locale.US
 
-        val switched = runCatching { engine.language = targetLocale }.isSuccess
-        if (switched) {
-            currentLang = lang
-            // Optimize voice pitch and select clearest voice
-            if (lang == SpeechLang.JA) {
-                val jaGender = JapaneseVoiceGender.fromId(appPreferences.learnJaSpeakerGender.value)
-                JapaneseVoiceManager.selectBestVoice(engine, jaGender)?.let { voice ->
-                    runCatching { engine.voice = voice }
+        val switched = if (forcePlainLocale) {
+            TtsAudioHelper.applyVoiceOrLocale(engine, null, targetLocale)
+        } else {
+            when (lang) {
+                SpeechLang.JA -> {
+                    val jaGender = JapaneseVoiceGender.fromId(appPreferences.learnJaSpeakerGender.value)
+                    val voice = JapaneseVoiceManager.selectBestVoice(engine, jaGender)
+                    val ok = TtsAudioHelper.applyVoiceOrLocale(engine, voice, targetLocale)
+                    engine.setPitch(JapaneseVoiceManager.getOptimizedPitch(jaGender))
+                    ok
                 }
-                engine.setPitch(JapaneseVoiceManager.getOptimizedPitch(jaGender))
-            } else if (lang == SpeechLang.AR) {
-                val arMale = QuranVoiceManager.selectMaleArabicVoice(engine)
-                arMale.voice?.let { voice ->
-                    runCatching { engine.voice = voice }
+                SpeechLang.AR -> {
+                    val arMale = QuranVoiceManager.selectMaleArabicVoice(engine)
+                    val ok = TtsAudioHelper.applyVoiceOrLocale(engine, arMale.voice, targetLocale)
+                    engine.setPitch(QuranVoiceManager.getArabicQariPitch(arMale.isVerifiedMale))
+                    ok
                 }
-                engine.setPitch(QuranVoiceManager.getArabicQariPitch(arMale.isVerifiedMale))
-            } else {
-                engine.setPitch(1.0f)
+                else -> {
+                    val ok = TtsAudioHelper.applyVoiceOrLocale(engine, null, targetLocale)
+                    engine.setPitch(1.0f)
+                    ok
+                }
             }
         }
+        currentLang = if (switched) lang else null
         return switched
     }
 
@@ -181,31 +225,60 @@ class MultiLangAudioPlayer(context: Context) {
         }
     }
 
-    private suspend fun speakInternal(text: String, lang: SpeechLang, rate: Float) {
-        val engine = tts
-        if (engine == null || !_isReady.value || text.isBlank()) return
-        setLanguage(lang)
+    private suspend fun speakInternal(text: String, lang: SpeechLang, rate: Float, allowRecovery: Boolean = true) {
+        val safeText = TtsAudioHelper.clampForTtsLimit(text)
+        if (safeText.isBlank()) return
+        if (!_isReady.value && !readyDeferred.await()) return
+        val engine = tts ?: return
+
+        TtsAudioHelper.requestSpeechAudioFocus(appContext)
+        TtsAudioHelper.warnIfMediaVolumeMuted(appContext)
+
+        setLanguage(lang, forcePlainLocale = !allowRecovery)
         engine.setSpeechRate(rate)
 
-        val id = "alphabet_${counter.incrementAndGet()}"
-        withTimeoutOrNull(4500L) {
-            suspendCancellableCoroutine<Unit> { cont ->
-                pending[id] = {
-                    if (cont.isActive) cont.resume(Unit)
-                }
-                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-                if (res != TextToSpeech.SUCCESS) {
-                    pending.remove(id)
-                    if (cont.isActive) cont.resume(Unit)
+        val ok = executeSpeak(engine, safeText)
+        if (!ok && allowRecovery) {
+            // Try plain locale fallback or re-bind dead TTS service once
+            currentLang = null
+            val retriedPlain = setLanguage(lang, forcePlainLocale = true) && executeSpeak(engine, safeText)
+            if (!retriedPlain) {
+                initEngine(preferGoogle = true)
+                if (readyDeferred.await()) {
+                    speakInternal(safeText, lang, rate, allowRecovery = false)
                 }
             }
         }
+    }
+
+    private suspend fun executeSpeak(engine: TextToSpeech, text: String): Boolean {
+        val id = "alphabet_${counter.incrementAndGet()}"
+        return withTimeoutOrNull(4500L) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                pending[id] = { ok ->
+                    if (cont.isActive) cont.resume(ok)
+                }
+                cont.invokeOnCancellation {
+                    pending.remove(id)
+                    runCatching { engine.stop() }
+                }
+                val params = TtsAudioHelper.createSpeakParams(id)
+                val res = runCatching {
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+                }.getOrDefault(TextToSpeech.ERROR)
+                if (res != TextToSpeech.SUCCESS) {
+                    pending.remove(id)
+                    if (cont.isActive) cont.resume(false)
+                }
+            }
+        } ?: true
     }
 
     fun stop() {
         stopSequence()
         runCatching { tts?.stop() }
         pending.clear()
+        TtsAudioHelper.abandonSpeechAudioFocus(appContext)
         _isSpeaking.value = false
         _activeSpeakingId.value = null
     }
@@ -219,6 +292,6 @@ class MultiLangAudioPlayer(context: Context) {
         stop()
         runCatching { tts?.shutdown() }
         tts = null
+        scope.cancel()
     }
 }
-

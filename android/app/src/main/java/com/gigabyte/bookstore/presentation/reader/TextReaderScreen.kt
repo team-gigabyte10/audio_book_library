@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.ads.AdSize
 import com.gigabyte.bookstore.data.ads.AdConfig
+import com.gigabyte.bookstore.domain.tts.TTSVoiceStatus
 import com.gigabyte.bookstore.presentation.components.FacebookBannerAd
 import com.gigabyte.bookstore.presentation.components.MiniPlayerBar
+import com.gigabyte.bookstore.presentation.components.TTSStatusBanner
 import com.gigabyte.bookstore.presentation.components.VoiceSelectionSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +77,7 @@ fun TextReaderScreen(
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
     val chapterChunksMap by viewModel.chapterChunksMap.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val voiceStatus by viewModel.voiceStatus.collectAsStateWithLifecycle()
     val fontSize by viewModel.fontSize.collectAsStateWithLifecycle()
     val allVoices by viewModel.allVoices.collectAsStateWithLifecycle()
     val currentVoice by viewModel.currentVoice.collectAsStateWithLifecycle()
@@ -321,6 +324,23 @@ fun TextReaderScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val playbackErr = playbackState.errorMessage
+            val bannerStatus = when {
+                voiceStatus is TTSVoiceStatus.Unavailable || voiceStatus is TTSVoiceStatus.Error -> voiceStatus
+                !playbackErr.isNullOrBlank() -> TTSVoiceStatus.Error(playbackErr)
+                else -> null
+            }
+            if (bannerStatus != null) {
+                TTSStatusBanner(
+                    status = bannerStatus,
+                    onOpenSettings = { viewModel.openTtsSettings() },
+                    onTestVoice = { viewModel.retryTts() },
+                    onRetry = { viewModel.retryTts() },
+                    onInstallGoogleTts = { viewModel.installGoogleTts() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+
             // Continuous Single Page LazyColumn for ALL Chapters and Text
             LazyColumn(
                 state = listState,

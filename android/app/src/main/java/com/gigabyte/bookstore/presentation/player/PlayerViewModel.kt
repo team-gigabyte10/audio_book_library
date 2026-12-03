@@ -9,6 +9,7 @@ import com.gigabyte.bookstore.data.models.ChunkInfo
 import com.gigabyte.bookstore.data.models.PlaybackState
 import com.gigabyte.bookstore.domain.player.SleepTimerOption
 import com.gigabyte.bookstore.domain.tts.BanglaVoiceProfile
+import com.gigabyte.bookstore.domain.tts.TTSVoiceStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,7 @@ class PlayerViewModel(
     val ttsManager = app.ttsManager
 
     val playbackState: StateFlow<PlaybackState> = player.playbackState
+    val voiceStatus: StateFlow<TTSVoiceStatus> = ttsManager.voiceStatus
     val allVoices: StateFlow<List<BanglaVoiceProfile>> = ttsManager.allVoices
     val currentVoice: StateFlow<BanglaVoiceProfile> = ttsManager.currentVoice
     val isSamplePlaying: StateFlow<Boolean> = ttsManager.isSamplePlaying
@@ -88,6 +90,14 @@ class PlayerViewModel(
 
     fun openTtsSettings() {
         ttsManager.openTtsSettings()
+    }
+
+    fun installGoogleTts() {
+        ttsManager.openGoogleTtsInstall()
+    }
+
+    fun retryTts() {
+        ttsManager.initializeTTS(preferGoogle = true)
     }
 
     fun toggleFullAudiobookMode() {

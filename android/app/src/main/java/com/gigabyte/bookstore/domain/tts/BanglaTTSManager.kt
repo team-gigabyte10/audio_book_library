@@ -1,8 +1,6 @@
 package com.gigabyte.bookstore.domain.tts
 
 import android.content.Context
-import android.content.Intent
-import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -14,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 
 interface TTSPlaybackListener {
     fun onChunkStarted(utteranceId: String, chunkIndex: Int)
@@ -26,9 +25,20 @@ class BanglaTTSManager(
     private val scope: CoroutineScope
 ) : TextToSpeech.OnInitListener {
 
+    private data class PendingSpeech(
+        val text: String,
+        val chunkIndex: Int,
+        val preferMaleVoice: Boolean,
+        val isFallbackRetry: Boolean = false
+    )
+
     private var tts: TextToSpeech? = null
+    @Volatile
     private var isInitialized = false
     private var activeLocale: Locale = Locale("bn", "BD")
+    private var boundToGoogleEngine = false
+    private var triedDefaultEngineFallback = false
+    private var reinitAttemptsForPending = 0
 
     private val _voiceStatus = MutableStateFlow<TTSVoiceStatus>(TTSVoiceStatus.Checking)
     val voiceStatus: StateFlow<TTSVoiceStatus> = _voiceStatus.asStateFlow()
@@ -45,11 +55,15 @@ class BanglaTTSManager(
     private val _currentVoice = MutableStateFlow<BanglaVoiceProfile>(BanglaVoicePresets.PRESETS[0])
     val currentVoice: StateFlow<BanglaVoiceProfile> = _currentVoice.asStateFlow()
 
-    private val listeners = mutableListOf<TTSPlaybackListener>()
+    private val listeners = CopyOnWriteArrayList<TTSPlaybackListener>()
 
     private var currentSpeechRate: Float = 1.0f
     private var currentPitch: Float = 1.0f
-    private var pendingChunk: Pair<String, Int>? = null
+    private var pendingSpeech: PendingSpeech? = null
+    private var lastSpokenSpeech: PendingSpeech? = null
+    @Volatile
+    private var activeUtteranceId: String? = null
+    private var usingTemporaryMaleOverride = false
 
     init {
         initializeTTS()
@@ -65,88 +79,140 @@ class BanglaTTSManager(
         listeners.remove(listener)
     }
 
-    fun initializeTTS() {
+    fun initializeTTS(preferGoogle: Boolean = true) {
+        isInitialized = false
         _voiceStatus.value = TTSVoiceStatus.Checking
+        if (preferGoogle) {
+            triedDefaultEngineFallback = false
+        }
         try {
-            tts?.shutdown()
-            tts = TextToSpeech(context.applicationContext, this)
+            runCatching { tts?.stop() }
+            runCatching { tts?.shutdown() }
+            tts = null
+            val (engine, usedGoogle) = TtsAudioHelper.createPreferredTextToSpeech(
+                context = context,
+                preferGoogleEngine = preferGoogle,
+                listener = this
+            )
+            tts = engine
+            boundToGoogleEngine = usedGoogle
         } catch (e: Exception) {
             _voiceStatus.value = TTSVoiceStatus.Error("TTS ইঞ্জিন শুরু করা যায়নি: ${e.localizedMessage}")
         }
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val engineTts = tts ?: return
-            isInitialized = true
-
-            val engineName = engineTts.defaultEngine ?: "ডিফল্ট TTS ইঞ্জিন"
-            val enginesList = try {
-                engineTts.engines?.map { it.label ?: it.name } ?: emptyList()
-            } catch (e: Exception) {
-                emptyList()
+        if (status != TextToSpeech.SUCCESS) {
+            // If explicitly binding Google TTS failed, automatically retry with device default engine once
+            if (boundToGoogleEngine && !triedDefaultEngineFallback) {
+                triedDefaultEngineFallback = true
+                initializeTTS(preferGoogle = false)
+                return
             }
-
-            // Try Locale("bn", "BD") first, then fallback to Locale("bn", "IN"), then Locale("bn")
-            val bdLocale = Locale("bn", "BD")
-            val inLocale = Locale("bn", "IN")
-            val generalLocale = Locale("bn")
-
-            val bdResult = engineTts.isLanguageAvailable(bdLocale)
-            val isBdAvailable = bdResult == TextToSpeech.LANG_AVAILABLE ||
-                    bdResult == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
-                    bdResult == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
-
-            val inResult = engineTts.isLanguageAvailable(inLocale)
-            val isInAvailable = inResult == TextToSpeech.LANG_AVAILABLE ||
-                    inResult == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
-                    inResult == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
-
-            val genResult = engineTts.isLanguageAvailable(generalLocale)
-            val isGenAvailable = genResult == TextToSpeech.LANG_AVAILABLE ||
-                    genResult == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
-                    genResult == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
-
-            if (isBdAvailable) {
-                activeLocale = bdLocale
-            } else if (isInAvailable) {
-                activeLocale = inLocale
-            } else if (isGenAvailable) {
-                activeLocale = generalLocale
-            }
-
-            engineTts.language = activeLocale
-            engineTts.setSpeechRate(currentSpeechRate)
-            engineTts.setPitch(currentPitch)
-            setupProgressListener()
-
-            // Query physical voices from TTS engine and combine with presets
-            populateVoicesList(engineTts)
-
-            if (isBdAvailable || isInAvailable || isGenAvailable) {
-                _voiceStatus.value = TTSVoiceStatus.Available(
-                    engineName = engineName,
-                    enginePackage = engineTts.defaultEngine ?: "",
-                    locale = activeLocale,
-                    availableEngines = enginesList
-                )
-            } else {
-                _voiceStatus.value = TTSVoiceStatus.Unavailable(
-                    reason = "বাংলা TTS voice পাওয়া যায়নি। সেটিংস থেকে বাংলা ভয়েস ডাটা ডাউনলোড করুন।",
-                    currentEngine = engineName,
-                    availableEngines = enginesList
-                )
-            }
-
-            // Drain any speak request queued while TTS was initializing
-            val pending = pendingChunk
-            if (pending != null) {
-                pendingChunk = null
-                speakChunk(pending.first, pending.second)
-            }
-        } else {
+            isInitialized = false
             _voiceStatus.value = TTSVoiceStatus.Error("Android TTS ইনিশিয়ালাইজেশন ব্যর্থ হয়েছে।")
+            return
         }
+
+        val engineTts = tts ?: return
+        isInitialized = true
+
+        // Always route speech via USAGE_MEDIA so volume keys and Bluetooth work reliably across OEMs
+        runCatching {
+            engineTts.setAudioAttributes(TtsAudioHelper.createSpeechAudioAttributes())
+        }
+
+        val enginePackage = if (boundToGoogleEngine) {
+            TtsAudioHelper.GOOGLE_TTS_PACKAGE
+        } else {
+            runCatching { engineTts.defaultEngine }.getOrNull().orEmpty()
+        }
+        val engineName = runCatching {
+            engineTts.engines?.firstOrNull { it.name == enginePackage }?.label
+        }.getOrNull() ?: enginePackage.ifBlank { "ডিফল্ট TTS ইঞ্জিন" }
+
+        val enginesList = runCatching {
+            engineTts.engines?.map { it.label ?: it.name } ?: emptyList()
+        }.getOrDefault(emptyList())
+
+        // Try Locale("bn", "BD") first, then Locale("bn", "IN"), then Locale("bn")
+        val bdLocale = Locale("bn", "BD")
+        val inLocale = Locale("bn", "IN")
+        val generalLocale = Locale("bn")
+
+        val isBdAvailable = TtsAudioHelper.isLanguageCodeUsable(
+            runCatching { engineTts.isLanguageAvailable(bdLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        )
+        val isInAvailable = TtsAudioHelper.isLanguageCodeUsable(
+            runCatching { engineTts.isLanguageAvailable(inLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        )
+        val isGenAvailable = TtsAudioHelper.isLanguageCodeUsable(
+            runCatching { engineTts.isLanguageAvailable(generalLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        )
+
+        activeLocale = when {
+            isBdAvailable -> bdLocale
+            isInAvailable -> inLocale
+            isGenAvailable -> generalLocale
+            else -> bdLocale
+        }
+
+        // Apply locale and verify if engine actually accepts it (some engines report LANG_MISSING_DATA on check but accept setLanguage)
+        val setLangResult = runCatching { engineTts.setLanguage(activeLocale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        val langAccepted = isBdAvailable || isInAvailable || isGenAvailable ||
+            TtsAudioHelper.isLanguageCodeUsable(setLangResult)
+
+        // If bound to Google TTS and Bangla is missing, try default engine once just in case user installed a custom Bangla engine
+        if (!langAccepted && boundToGoogleEngine && !triedDefaultEngineFallback) {
+            triedDefaultEngineFallback = true
+            initializeTTS(preferGoogle = false)
+            return
+        }
+
+        engineTts.setSpeechRate(currentSpeechRate)
+        engineTts.setPitch(currentPitch)
+        setupProgressListener()
+
+        // Query physical voices from TTS engine and prefer installed offline voices
+        populateVoicesList(engineTts)
+
+        // Immediately apply the selected voice/locale so first speakChunk uses a verified installed voice
+        applySelectedVoiceToEngine(engineTts, _currentVoice.value)
+
+        val hasInstalledBanglaVoice = runCatching {
+            engineTts.voices.orEmpty().any { v ->
+                isBanglaVoice(v) && TtsAudioHelper.isVoiceInstalled(v)
+            }
+        }.getOrDefault(false)
+
+        if (langAccepted || hasInstalledBanglaVoice) {
+            _voiceStatus.value = TTSVoiceStatus.Available(
+                engineName = engineName,
+                enginePackage = enginePackage,
+                locale = activeLocale,
+                availableEngines = enginesList
+            )
+        } else {
+            _voiceStatus.value = TTSVoiceStatus.Unavailable(
+                reason = "বাংলা TTS ভয়েস পাওয়া যায়নি। Google Speech Services থেকে বাংলা ভয়েস ডাটা ডাউনলোড করুন।",
+                currentEngine = engineName,
+                availableEngines = enginesList
+            )
+        }
+
+        // Drain any speak request queued while TTS was initializing
+        val pending = pendingSpeech
+        if (pending != null) {
+            pendingSpeech = null
+            speakInternal(pending)
+        }
+    }
+
+    private fun isBanglaVoice(voice: Voice): Boolean {
+        val lang = voice.locale?.language?.lowercase(Locale.ROOT)
+        return lang == "bn" || lang == "ben" || voice.name.contains("bn-", ignoreCase = true) ||
+            voice.name.contains("bn_", ignoreCase = true)
     }
 
     private fun populateVoicesList(engineTts: TextToSpeech) {
@@ -155,26 +221,37 @@ class BanglaTTSManager(
         try {
             val systemVoices = engineTts.voices
             if (!systemVoices.isNullOrEmpty()) {
-                val bengaliVoices = systemVoices.filter { voice ->
-                    val lang = voice.locale?.language?.lowercase()
-                    lang == "bn" || lang == "ben" || voice.name.contains("bn", ignoreCase = true)
-                }
+                val allBanglaVoices = systemVoices.filter { isBanglaVoice(it) }
+                val installedBanglaVoices = allBanglaVoices.filter { TtsAudioHelper.isVoiceInstalled(it) }
+                val usableVoices = if (installedBanglaVoices.isNotEmpty()) installedBanglaVoices else allBanglaVoices
+
+                // Sort offline local voices first, then BD over IN, then highest quality
+                val sortedVoices = usableVoices.sortedWith(
+                    compareByDescending<Voice> { TtsAudioHelper.isVoiceInstalled(it) }
+                        .thenByDescending { TtsAudioHelper.isOfflineVoice(it) }
+                        .thenByDescending { it.locale?.country.equals("BD", ignoreCase = true) }
+                        .thenByDescending { it.quality }
+                        .thenBy { it.name }
+                )
 
                 var voiceCounter = 1
-                for (v in bengaliVoices) {
-                    val country = v.locale?.country?.uppercase() ?: ""
+                for (v in sortedVoices) {
+                    val country = v.locale?.country?.uppercase(Locale.ROOT) ?: ""
                     val locationName = when (country) {
                         "BD" -> "বাংলাদেশ"
                         "IN" -> "ভারত"
                         else -> "বাংলা"
                     }
-                    val isNetwork = try { v.isNetworkConnectionRequired } catch (e: Exception) { false }
+                    val isNetwork = !TtsAudioHelper.isOfflineVoice(v)
                     val isFemale = v.name.contains("female", ignoreCase = true) ||
-                            v.name.contains("fem", ignoreCase = true) ||
-                            v.name.contains("-f-", ignoreCase = true)
+                        v.name.contains("fem", ignoreCase = true) ||
+                        v.name.contains("-f-", ignoreCase = true) ||
+                        v.name.contains("bnf", ignoreCase = true)
                     val isMale = v.name.contains("male", ignoreCase = true) ||
-                            v.name.contains("-m-", ignoreCase = true)
-                    val isNeural = isNetwork || v.name.contains("neural", ignoreCase = true) || v.name.contains("hd", ignoreCase = true)
+                        v.name.contains("-m-", ignoreCase = true) ||
+                        v.name.contains("bnm", ignoreCase = true)
+                    val isNeural = isNetwork || v.name.contains("neural", ignoreCase = true) ||
+                        v.name.contains("hd", ignoreCase = true)
 
                     val typeLabel = when {
                         isFemale && isNeural -> "রিয়েল হিউম্যান নারীকণ্ঠ HD"
@@ -204,7 +281,7 @@ class BanglaTTSManager(
                             targetSpeed = 1.0f,
                             systemVoiceName = v.name,
                             systemLocaleTag = v.locale?.toLanguageTag(),
-                            tag = if (isFemale) "নারীকণ্ঠ (Female)" else if (isNeural) "রিয়েল হিউম্যান HD" else "সিস্টেম $networkTag",
+                            tag = if (isFemale) "নারীকণ্ঠ (Female)" else if (isMale) "পুরুষকণ্ঠ (Male)" else if (isNeural) "রিয়েল হিউম্যান HD" else "সিস্টেম $networkTag",
                             sampleText = "আমি অ্যান্ড্রয়েড সিস্টেমের সরাসরি বাংলা কণ্ঠস্বর।"
                         )
                     )
@@ -217,34 +294,58 @@ class BanglaTTSManager(
 
         if (combinedList.isNotEmpty()) {
             _allVoices.value = combinedList
-            // Automatically select HD #4 as default
-            val hd4Profile = combinedList.firstOrNull { it.nameBangla.contains("#4") }
-                ?: combinedList.getOrNull(3)
-                ?: combinedList.firstOrNull { it.tone == VoiceTone.REAL_HUMAN_HD }
-                ?: combinedList.first()
+            // Prefer the best installed offline local voice by default (sorted first above)
+            val bestOfflineProfile = combinedList.firstOrNull {
+                it.subtitleBangla.contains("অফলাইন")
+            } ?: combinedList.first()
 
             val savedProfile = combinedList.firstOrNull { it.id == _currentVoice.value.id }
-            _currentVoice.value = if (savedProfile != null && savedProfile.id != "sys_default") savedProfile else hd4Profile
+            _currentVoice.value = if (savedProfile != null && savedProfile.id != "sys_default") {
+                savedProfile
+            } else {
+                bestOfflineProfile
+            }
         } else {
             _allVoices.value = listOf(BanglaVoicePresets.DEFAULT_SYSTEM_VOICE)
             _currentVoice.value = BanglaVoicePresets.DEFAULT_SYSTEM_VOICE
         }
     }
 
-    private var activeUtteranceId: String? = null
+    private fun findBestOfflineBanglaVoice(engineTts: TextToSpeech): Voice? {
+        return runCatching {
+            engineTts.voices.orEmpty()
+                .filter { isBanglaVoice(it) && TtsAudioHelper.isVoiceInstalled(it) && TtsAudioHelper.isOfflineVoice(it) }
+                .sortedWith(
+                    compareByDescending<Voice> { it.locale?.country.equals("BD", ignoreCase = true) }
+                        .thenByDescending { it.quality }
+                )
+                .firstOrNull()
+        }.getOrNull()
+    }
+
+    private fun applySelectedVoiceToEngine(engineTts: TextToSpeech, profile: BanglaVoiceProfile) {
+        val matchedVoice = if (!profile.systemVoiceName.isNullOrBlank()) {
+            runCatching {
+                engineTts.voices?.firstOrNull { it.name == profile.systemVoiceName && TtsAudioHelper.isVoiceInstalled(it) }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val fallbackVoice = matchedVoice ?: findBestOfflineBanglaVoice(engineTts)
+        TtsAudioHelper.applyVoiceOrLocale(engineTts, fallbackVoice, activeLocale)
+    }
 
     private fun setupProgressListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                reinitAttemptsForPending = 0
                 if (utteranceId?.startsWith("test_") == true) {
                     _isSamplePlaying.value = true
-                } else {
-                    if (utteranceId != null && utteranceId == activeUtteranceId) {
-                        _isSpeaking.value = true
-                        val chunkIdx = parseChunkIndex(utteranceId)
-                        scope.launch(Dispatchers.Main) {
-                            listeners.forEach { it.onChunkStarted(utteranceId, chunkIdx) }
-                        }
+                } else if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    _isSpeaking.value = true
+                    val chunkIdx = parseChunkIndex(utteranceId)
+                    scope.launch(Dispatchers.Main) {
+                        listeners.forEach { it.onChunkStarted(utteranceId, chunkIdx) }
                     }
                 }
             }
@@ -252,15 +353,12 @@ class BanglaTTSManager(
             override fun onDone(utteranceId: String?) {
                 if (utteranceId?.startsWith("test_") == true) {
                     _isSamplePlaying.value = false
-                    // Restore main pitch & rate
                     tts?.setPitch(currentPitch)
                     tts?.setSpeechRate(currentSpeechRate)
-                } else {
-                    if (utteranceId != null && utteranceId == activeUtteranceId) {
-                        val chunkIdx = parseChunkIndex(utteranceId)
-                        scope.launch(Dispatchers.Main) {
-                            listeners.forEach { it.onChunkCompleted(utteranceId, chunkIdx) }
-                        }
+                } else if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    val chunkIdx = parseChunkIndex(utteranceId)
+                    scope.launch(Dispatchers.Main) {
+                        listeners.forEach { it.onChunkCompleted(utteranceId, chunkIdx) }
                     }
                 }
             }
@@ -275,16 +373,48 @@ class BanglaTTSManager(
                     _isSamplePlaying.value = false
                     tts?.setPitch(currentPitch)
                     tts?.setSpeechRate(currentSpeechRate)
-                } else {
-                    if (utteranceId != null && utteranceId == activeUtteranceId) {
-                        _isSpeaking.value = false
+                    return
+                }
+
+                if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    val failedSpeech = lastSpokenSpeech
+                    // Automatic one-time fallback to offline voice / default locale if online or selected voice failed
+                    if (failedSpeech != null && !failedSpeech.isFallbackRetry) {
                         scope.launch(Dispatchers.Main) {
-                            listeners.forEach { it.onPlaybackError(utteranceId, "TTS ত্রুটি (কোড: $errorCode)") }
+                            val engineTts = tts
+                            if (engineTts != null && isInitialized &&
+                                errorCode != TextToSpeech.ERROR_SERVICE
+                            ) {
+                                val offlineVoice = findBestOfflineBanglaVoice(engineTts)
+                                TtsAudioHelper.applyVoiceOrLocale(engineTts, offlineVoice, activeLocale)
+                                speakInternal(failedSpeech.copy(isFallbackRetry = true))
+                            } else if (reinitAttemptsForPending < MAX_REINIT_RETRIES) {
+                                reinitAttemptsForPending++
+                                pendingSpeech = failedSpeech.copy(isFallbackRetry = true)
+                                initializeTTS(preferGoogle = true)
+                            } else {
+                                notifyPlaybackError(utteranceId, errorCode)
+                            }
                         }
+                    } else {
+                        notifyPlaybackError(utteranceId, errorCode)
                     }
                 }
             }
         })
+    }
+
+    private fun notifyPlaybackError(utteranceId: String, errorCode: Int) {
+        _isSpeaking.value = false
+        val friendlyMsg = when (errorCode) {
+            TextToSpeech.ERROR_NOT_INSTALLED_YET -> "বাংলা ভয়েস ডাটা এখনো ইনস্টল করা হয়নি। TTS সেটিংস থেকে ডাউনলোড করুন।"
+            TextToSpeech.ERROR_NETWORK, TextToSpeech.ERROR_NETWORK_TIMEOUT -> "নেটওয়ার্ক ভয়েস চালু হয়নি। অফলাইন বাংলা ভয়েস সিলেক্ট করুন।"
+            TextToSpeech.ERROR_SERVICE -> "ফোনের TTS সার্ভিস বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।"
+            else -> "অডিও চালু করা যায়নি (কোড: $errorCode)। TTS সেটিংস চেক করুন।"
+        }
+        scope.launch(Dispatchers.Main) {
+            listeners.forEach { it.onPlaybackError(utteranceId, friendlyMsg) }
+        }
     }
 
     private fun parseChunkIndex(utteranceId: String): Int {
@@ -299,76 +429,84 @@ class BanglaTTSManager(
         }
     }
 
-    private var usingTemporaryMaleOverride = false
-
     fun speakChunk(text: String, chunkIndex: Int, preferMaleVoice: Boolean = false): Boolean {
+        val safeText = TtsAudioHelper.clampForTtsLimit(text)
+        if (safeText.isBlank()) return false
+        reinitAttemptsForPending = 0
+        return speakInternal(
+            PendingSpeech(
+                text = safeText,
+                chunkIndex = chunkIndex,
+                preferMaleVoice = preferMaleVoice,
+                isFallbackRetry = false
+            )
+        )
+    }
+
+    private fun speakInternal(request: PendingSpeech): Boolean {
         val currentTts = tts
         if (currentTts == null || !isInitialized) {
-            pendingChunk = Pair(text, chunkIndex)
-            if (currentTts == null) {
-                initializeTTS()
+            pendingSpeech = request
+            if (currentTts == null && reinitAttemptsForPending < MAX_REINIT_RETRIES) {
+                reinitAttemptsForPending++
+                initializeTTS(preferGoogle = true)
             }
             return false
         }
 
-        if (preferMaleVoice) {
+        // Request media audio focus and warn user if phone media volume is muted (0)
+        TtsAudioHelper.requestSpeechAudioFocus(context)
+        TtsAudioHelper.warnIfMediaVolumeMuted(context)
+
+        if (request.preferMaleVoice) {
             val maleSelection = QuranVoiceManager.selectMaleBanglaVoice(currentTts)
-            maleSelection.voice?.let { v ->
-                runCatching { currentTts.voice = v }
-                usingTemporaryMaleOverride = true
+            if (!TtsAudioHelper.applyVoiceOrLocale(currentTts, maleSelection.voice, activeLocale)) {
+                runCatching { currentTts.language = activeLocale }
             }
+            usingTemporaryMaleOverride = true
             currentTts.setPitch(QuranVoiceManager.getBanglaInstructorPitch(maleSelection.isVerifiedMale))
             currentTts.setSpeechRate(0.95f)
         } else {
             if (usingTemporaryMaleOverride) {
                 usingTemporaryMaleOverride = false
-                selectVoiceProfile(_currentVoice.value, applyPitchSpeed = false)
+                applySelectedVoiceToEngine(currentTts, _currentVoice.value)
             }
             currentTts.setPitch(currentPitch)
             currentTts.setSpeechRate(currentSpeechRate)
         }
 
-        val utteranceId = "chunk_${chunkIndex}_${System.currentTimeMillis()}"
+        val utteranceId = "chunk_${request.chunkIndex}_${System.currentTimeMillis()}"
         activeUtteranceId = utteranceId
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-        }
+        lastSpokenSpeech = request
+        val params = TtsAudioHelper.createSpeakParams(utteranceId)
 
-        var result = currentTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        if (result != TextToSpeech.SUCCESS) {
-            try {
-                Thread.sleep(50)
-            } catch (_: Exception) {}
-            result = currentTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        }
+        val result = runCatching {
+            currentTts.speak(request.text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
 
         if (result == TextToSpeech.SUCCESS) {
             _isSpeaking.value = true
             return true
-        } else {
-            pendingChunk = Pair(text, chunkIndex)
-            initializeTTS()
+        }
+
+        // If speak() returned ERROR (e.g., OEM killed bound TTS binder in background), re-bind safely up to MAX_REINIT_RETRIES
+        if (reinitAttemptsForPending < MAX_REINIT_RETRIES) {
+            reinitAttemptsForPending++
+            pendingSpeech = request.copy(isFallbackRetry = true)
+            initializeTTS(preferGoogle = !boundToGoogleEngine || reinitAttemptsForPending == 1)
             return false
         }
+
+        notifyPlaybackError(utteranceId, TextToSpeech.ERROR_SERVICE)
+        return false
     }
 
     fun selectVoiceProfile(profile: BanglaVoiceProfile, applyPitchSpeed: Boolean = true) {
         _currentVoice.value = profile
         val currentTts = tts ?: return
 
-        // 1. If profile has a specific system voice name, try setting it
-        if (!profile.systemVoiceName.isNullOrBlank()) {
-            try {
-                val matchedVoice = currentTts.voices?.firstOrNull { it.name == profile.systemVoiceName }
-                if (matchedVoice != null) {
-                    currentTts.voice = matchedVoice
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        applySelectedVoiceToEngine(currentTts, profile)
 
-        // 2. Set Pitch and Rate according to profile
         if (applyPitchSpeed) {
             currentPitch = profile.targetPitch
             currentSpeechRate = profile.targetSpeed
@@ -381,49 +519,20 @@ class BanglaTTSManager(
         val currentTts = tts ?: return
         if (!isInitialized) return
 
-        try {
-            val langResult = currentTts.setLanguage(activeLocale)
-            if (langResult < TextToSpeech.LANG_AVAILABLE) {
-                currentTts.setLanguage(Locale("bn"))
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        TtsAudioHelper.requestSpeechAudioFocus(context)
+        TtsAudioHelper.warnIfMediaVolumeMuted(context)
+
+        applySelectedVoiceToEngine(currentTts, profile)
 
         val utteranceId = "test_sample_${profile.id}"
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-        }
-
-        // Apply physical voice if available
-        if (!profile.systemVoiceName.isNullOrBlank()) {
-            try {
-                val matchedVoice = currentTts.voices?.firstOrNull { it.name == profile.systemVoiceName }
-                if (matchedVoice != null) {
-                    currentTts.voice = matchedVoice
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        } else {
-            try {
-                if (currentTts.voice?.locale?.language?.lowercase() != activeLocale.language.lowercase()) {
-                    val defaultVoice = currentTts.voices?.firstOrNull { 
-                        it.locale?.language?.lowercase() == activeLocale.language.lowercase() 
-                    }
-                    if (defaultVoice != null) {
-                        currentTts.voice = defaultVoice
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        val params = TtsAudioHelper.createSpeakParams(utteranceId)
 
         currentTts.setPitch(profile.targetPitch)
         currentTts.setSpeechRate(profile.targetSpeed)
         _isSamplePlaying.value = true
-        val speakResult = currentTts.speak(profile.sampleText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        val speakResult = runCatching {
+            currentTts.speak(profile.sampleText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
         if (speakResult != TextToSpeech.SUCCESS) {
             _isSamplePlaying.value = false
         }
@@ -433,23 +542,19 @@ class BanglaTTSManager(
         val currentTts = tts ?: return
         if (!isInitialized) return
 
-        try {
-            val langResult = currentTts.setLanguage(activeLocale)
-            if (langResult < TextToSpeech.LANG_AVAILABLE) {
-                currentTts.setLanguage(Locale("bn"))
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        TtsAudioHelper.requestSpeechAudioFocus(context)
+        TtsAudioHelper.warnIfMediaVolumeMuted(context)
+
+        applySelectedVoiceToEngine(currentTts, _currentVoice.value)
 
         val utteranceId = "test_bangla_sample"
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-        }
+        val params = TtsAudioHelper.createSpeakParams(utteranceId)
         currentTts.setPitch(currentPitch)
         currentTts.setSpeechRate(currentSpeechRate)
         _isSamplePlaying.value = true
-        val speakResult = currentTts.speak(sampleSentence, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        val speakResult = runCatching {
+            currentTts.speak(sampleSentence, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
         if (speakResult != TextToSpeech.SUCCESS) {
             _isSamplePlaying.value = false
         }
@@ -467,7 +572,7 @@ class BanglaTTSManager(
 
     fun setCourseLanguage(language: String): Boolean {
         val currentTts = tts ?: return false
-        val targetLocale = when (language.lowercase().trim()) {
+        val targetLocale = when (language.lowercase(Locale.ROOT).trim()) {
             "english", "en", "eng" -> Locale.US
             "japanese", "ja", "jpn" -> Locale.JAPAN
             "korean", "ko", "kor" -> Locale.KOREAN
@@ -475,66 +580,59 @@ class BanglaTTSManager(
             else -> activeLocale
         }
         return try {
-            val availability = currentTts.isLanguageAvailable(targetLocale)
-            if (availability >= TextToSpeech.LANG_AVAILABLE) {
-                currentTts.language = targetLocale
-                true
-            } else {
-                currentTts.language = targetLocale
-                false
-            }
+            val res = currentTts.setLanguage(targetLocale)
+            TtsAudioHelper.isLanguageCodeUsable(res)
         } catch (e: Exception) {
             false
         }
     }
 
     fun resetToBanglaLanguage() {
-        try {
-            tts?.language = activeLocale
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        val currentTts = tts ?: return
+        applySelectedVoiceToEngine(currentTts, _currentVoice.value)
     }
 
     fun stop() {
         activeUtteranceId = null
+        pendingSpeech = null
+        lastSpokenSpeech = null
+        reinitAttemptsForPending = 0
         try {
             tts?.stop()
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        TtsAudioHelper.abandonSpeechAudioFocus(context)
         _isSpeaking.value = false
         _isSamplePlaying.value = false
     }
 
     fun openTtsSettings() {
-        try {
-            val intent = Intent("com.android.settings.TTS_SETTINGS").apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            try {
-                val intent = Intent(android.provider.Settings.ACTION_SETTINGS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                context.startActivity(intent)
-            } catch (ex: Exception) {
-                ex.printStackTrace()
-            }
-        }
+        TtsAudioHelper.openTtsSettings(context)
+    }
+
+    fun openGoogleTtsInstall(): Boolean {
+        return TtsAudioHelper.openGoogleTtsInPlayStore(context)
     }
 
     fun shutdown() {
+        activeUtteranceId = null
+        pendingSpeech = null
+        lastSpokenSpeech = null
         try {
             tts?.stop()
             tts?.shutdown()
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        TtsAudioHelper.abandonSpeechAudioFocus(context)
         tts = null
         isInitialized = false
         _isSpeaking.value = false
         _isSamplePlaying.value = false
+    }
+
+    companion object {
+        private const val MAX_REINIT_RETRIES = 2
     }
 }

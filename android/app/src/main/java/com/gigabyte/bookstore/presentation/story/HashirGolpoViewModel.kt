@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.models.HashirGolpoCategory
 import com.gigabyte.bookstore.data.models.HashirGolpoStory
+import com.gigabyte.bookstore.domain.parser.SentenceChunker
 import com.gigabyte.bookstore.domain.tts.TTSPlaybackListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,16 +45,31 @@ class HashirGolpoViewModel(application: Application) : AndroidViewModel(applicat
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private var storyChunks: List<String> = emptyList()
+    private var currentStoryChunkIdx: Int = 0
+    private var isReadingStory: Boolean = false
+
     private val ttsListener = object : TTSPlaybackListener {
         override fun onChunkStarted(utteranceId: String, chunkIndex: Int) {
+            if (!isReadingStory) return
             _isSpeaking.value = true
         }
 
         override fun onChunkCompleted(utteranceId: String, chunkIndex: Int) {
-            _isSpeaking.value = false
+            if (!isReadingStory) return
+            val nextIdx = chunkIndex + 1
+            if (nextIdx < storyChunks.size) {
+                currentStoryChunkIdx = nextIdx
+                ttsManager.speakChunk(storyChunks[nextIdx], nextIdx)
+            } else {
+                isReadingStory = false
+                _isSpeaking.value = false
+            }
         }
 
         override fun onPlaybackError(utteranceId: String, errorMessage: String) {
+            if (!isReadingStory) return
+            isReadingStory = false
             _isSpeaking.value = false
         }
     }
@@ -136,12 +152,22 @@ class HashirGolpoViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             ttsManager.resetToBanglaLanguage()
             val textToRead = "${story.title}।\n${story.content}"
-            val success = ttsManager.speakChunk(textToRead, 0)
+            val chunks = SentenceChunker.splitIntoChunks(textToRead).map { it.text }.ifEmpty { listOf(textToRead) }
+            storyChunks = chunks
+            currentStoryChunkIdx = 0
+            isReadingStory = true
+            val success = ttsManager.speakChunk(chunks[0], 0)
             _isSpeaking.value = success
+            if (!success && ttsManager.voiceStatus.value !is com.gigabyte.bookstore.domain.tts.TTSVoiceStatus.Checking) {
+                isReadingStory = false
+            }
         }
     }
 
     fun stopTts() {
+        isReadingStory = false
+        storyChunks = emptyList()
+        currentStoryChunkIdx = 0
         if (_isSpeaking.value) {
             ttsManager.stop()
             _isSpeaking.value = false
@@ -162,6 +188,7 @@ class HashirGolpoViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        ttsManager.removeListener(ttsListener)
         stopTts()
     }
 }

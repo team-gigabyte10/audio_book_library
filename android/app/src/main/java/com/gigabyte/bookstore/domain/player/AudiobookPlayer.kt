@@ -165,7 +165,7 @@ class AudiobookPlayer(
     private fun loadChapterChunks(chapterIndex: Int) {
         val chapter = chaptersList.getOrNull(chapterIndex)
         if (chapter != null) {
-            val fullCleanText = "${chapter.title}。\n\n" + MarkdownCleaner.cleanForTTS(chapter.content)
+            val fullCleanText = "${chapter.title}।\n\n" + MarkdownCleaner.cleanForTTS(chapter.content)
             currentChunks = SentenceChunker.splitIntoChunks(fullCleanText)
         } else {
             currentChunks = emptyList()
