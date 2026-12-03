@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
@@ -32,19 +34,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gigabyte.bookstore.domain.tts.TTSVoiceStatus
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TTSStatusBanner(
     status: TTSVoiceStatus,
     onOpenSettings: () -> Unit,
     onTestVoice: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onRetry: (() -> Unit)? = null,
+    onInstallGoogleTts: (() -> Unit)? = null
 ) {
     when (status) {
         is TTSVoiceStatus.Checking -> {
@@ -105,6 +114,8 @@ fun TTSStatusBanner(
         }
 
         is TTSVoiceStatus.Unavailable, is TTSVoiceStatus.Error -> {
+            val context = LocalContext.current
+            val googleTtsInstalled = TtsAudioHelper.isGoogleTtsInstalled(context)
             val errorMsg = if (status is TTSVoiceStatus.Unavailable) {
                 status.reason
             } else {
@@ -137,7 +148,7 @@ fun TTSStatusBanner(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "বাংলা TTS voice পাওয়া যাচ্ছে না",
+                                text = "বাংলা অডিও ভয়েস চালু হচ্ছে না",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     fontWeight = FontWeight.Bold
@@ -145,7 +156,9 @@ fun TTSStatusBanner(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Settings → Text-to-Speech → Language থেকে বাংলা voice install/select করুন।",
+                                text = errorMsg.ifBlank {
+                                    "Settings → Text-to-Speech → Preferred engine হিসেবে Google Speech Services সিলেক্ট করে বাংলা ভয়েস ডাউনলোড করুন।"
+                                },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     lineHeight = 18.sp
@@ -156,10 +169,45 @@ fun TTSStatusBanner(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (onRetry != null) {
+                            OutlinedButton(
+                                onClick = onRetry,
+                                modifier = Modifier.testTag("retry_tts_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("আবার চেষ্টা করুন")
+                            }
+                        }
+
+                        if (!googleTtsInstalled && onInstallGoogleTts != null) {
+                            FilledTonalButton(
+                                onClick = onInstallGoogleTts,
+                                modifier = Modifier.testTag("install_google_tts_button"),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Google TTS ইনস্টল")
+                            }
+                        }
+
                         FilledTonalButton(
                             onClick = onOpenSettings,
                             modifier = Modifier.testTag("open_tts_settings_button"),
@@ -174,7 +222,7 @@ fun TTSStatusBanner(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open TTS Settings")
+                            Text("TTS সেটিংস")
                         }
                     }
                 }

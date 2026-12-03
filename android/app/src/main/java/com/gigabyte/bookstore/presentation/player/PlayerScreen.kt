@@ -95,8 +95,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gigabyte.bookstore.domain.player.SleepTimerOption
+import com.gigabyte.bookstore.domain.tts.TTSVoiceStatus
 import com.gigabyte.bookstore.presentation.components.BookCoverView
 import com.gigabyte.bookstore.presentation.components.SleepTimerDialog
+import com.gigabyte.bookstore.presentation.components.TTSStatusBanner
 import com.gigabyte.bookstore.presentation.components.VoiceSelectionSheet
 
 private val AVAILABLE_SPEEDS = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -109,6 +111,7 @@ fun PlayerScreen(
     onOpenReader: (String, Int) -> Unit
 ) {
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val voiceStatus by viewModel.voiceStatus.collectAsStateWithLifecycle()
     val allVoices by viewModel.allVoices.collectAsStateWithLifecycle()
     val currentVoice by viewModel.currentVoice.collectAsStateWithLifecycle()
     val isSamplePlaying by viewModel.isSamplePlaying.collectAsStateWithLifecycle()
@@ -235,6 +238,26 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
             Spacer(modifier = Modifier.height(4.dp))
+
+            val playbackErr = playbackState.errorMessage
+            val bannerStatus = when {
+                voiceStatus is TTSVoiceStatus.Unavailable || voiceStatus is TTSVoiceStatus.Error -> voiceStatus
+                !playbackErr.isNullOrBlank() -> TTSVoiceStatus.Error(playbackErr)
+                else -> null
+            }
+            if (bannerStatus != null) {
+                TTSStatusBanner(
+                    status = bannerStatus,
+                    onOpenSettings = { viewModel.openTtsSettings() },
+                    onTestVoice = { viewModel.retryTts() },
+                    onRetry = {
+                        viewModel.retryTts()
+                        viewModel.play()
+                    },
+                    onInstallGoogleTts = { viewModel.installGoogleTts() },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
 
             // 1. Ambient Breathing Aura + Large Cover Art
             Box(

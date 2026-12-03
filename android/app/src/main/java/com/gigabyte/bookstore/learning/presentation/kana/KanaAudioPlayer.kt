@@ -3,12 +3,16 @@ package com.gigabyte.bookstore.learning.presentation.kana
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.preferences.AppPreferences
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceGender
 import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,11 +26,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
-class KanaAudioPlayer(private val context: Context) {
+class KanaAudioPlayer(
+    private val context: Context,
+    private val prefs: AppPreferences =
+        (context.applicationContext as? BanglaAudiobookApp)?.preferences ?: AppPreferences(context)
+) {
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private val prefs = (context.applicationContext as? com.gigabyte.bookstore.BanglaAudiobookApp)?.preferences
-        ?: AppPreferences(context)
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
@@ -40,41 +47,66 @@ class KanaAudioPlayer(private val context: Context) {
     private val _voiceGender = MutableStateFlow(JapaneseVoiceGender.fromId(prefs.learnJaSpeakerGender.value))
     val voiceGender: StateFlow<JapaneseVoiceGender> = _voiceGender.asStateFlow()
 
-    private val pending = ConcurrentHashMap<String, () -> Unit>()
+    private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private val counter = AtomicLong()
     private var sequenceJob: Job? = null
 
+    @Volatile
     private var tts: TextToSpeech? = null
+    @Volatile
+    private var readyDeferred = CompletableDeferred<Boolean>()
+    private var boundToGoogleEngine = false
+    private var triedDefaultFallback = false
+    private var selectedLocale: Locale = Locale.JAPAN
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        initEngine(preferGoogle = true)
+    }
+
+    private fun initEngine(preferGoogle: Boolean) {
+        if (preferGoogle) {
+            triedDefaultFallback = false
+        }
+        _isReady.value = false
+        if (readyDeferred.isCompleted) {
+            readyDeferred = CompletableDeferred()
+        }
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        val (created, usedGoogle) = TtsAudioHelper.createPreferredTextToSpeech(
+            context = appContext,
+            preferGoogleEngine = preferGoogle
+        ) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 setupJapaneseVoice()
+            } else if (boundToGoogleEngine && !triedDefaultFallback) {
+                triedDefaultFallback = true
+                initEngine(preferGoogle = false)
             } else {
                 _isReady.value = false
+                if (!readyDeferred.isCompleted) readyDeferred.complete(false)
             }
         }
+        tts = created
+        boundToGoogleEngine = usedGoogle
     }
 
     private fun setupJapaneseVoice() {
         val engine = tts ?: return
 
-        // Set speech-optimized AudioAttributes so hardware speaker delivers clear voice
+        // Set media-stream speech AudioAttributes so hardware volume keys & Bluetooth work across all OEMs
         runCatching {
-            engine.setAudioAttributes(JapaneseVoiceManager.createAudioAttributes())
+            engine.setAudioAttributes(TtsAudioHelper.createSpeechAudioAttributes())
         }
 
         val candidates = listOf(Locale.JAPAN, Locale.JAPANESE)
-        val selectedLocale = candidates.firstOrNull {
-            val res = engine.isLanguageAvailable(it)
-            res == TextToSpeech.LANG_AVAILABLE ||
-                res == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
-                res == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
+        selectedLocale = candidates.firstOrNull {
+            val res = runCatching { engine.isLanguageAvailable(it) }
+                .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            TtsAudioHelper.isLanguageCodeUsable(res)
         } ?: Locale.JAPAN
 
-        engine.language = selectedLocale
-
-        applyVoiceAndPitch(engine)
+        applyVoiceAndPitch(engine, forcePlainLocale = false)
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -82,32 +114,31 @@ class KanaAudioPlayer(private val context: Context) {
             }
 
             override fun onDone(utteranceId: String?) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = true)
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = false)
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = false)
             }
 
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                finishUtterance(utteranceId)
+                finishUtterance(utteranceId, ok = true)
             }
         })
 
         _isReady.value = true
+        if (!readyDeferred.isCompleted) readyDeferred.complete(true)
     }
 
-    private fun applyVoiceAndPitch(engine: TextToSpeech) {
+    private fun applyVoiceAndPitch(engine: TextToSpeech, forcePlainLocale: Boolean) {
         val gender = _voiceGender.value
-        val bestVoice = JapaneseVoiceManager.selectBestVoice(engine, gender)
-        if (bestVoice != null) {
-            runCatching { engine.voice = bestVoice }
-        }
+        val bestVoice = if (forcePlainLocale) null else JapaneseVoiceManager.selectBestVoice(engine, gender)
+        TtsAudioHelper.applyVoiceOrLocale(engine, bestVoice, selectedLocale)
 
         // Set pitch: 0.97f for female removes high-frequency tinny/sibilant distortion; 1.0f for male
         val pitch = JapaneseVoiceManager.getOptimizedPitch(gender)
@@ -118,12 +149,12 @@ class KanaAudioPlayer(private val context: Context) {
         _voiceGender.value = gender
         prefs.setLearnJaSpeakerGender(gender.id)
         val engine = tts ?: return
-        applyVoiceAndPitch(engine)
+        applyVoiceAndPitch(engine, forcePlainLocale = false)
     }
 
-    private fun finishUtterance(utteranceId: String?) {
+    private fun finishUtterance(utteranceId: String?, ok: Boolean) {
         if (utteranceId != null) {
-            pending.remove(utteranceId)?.invoke()
+            pending.remove(utteranceId)?.invoke(ok)
         }
         if (pending.isEmpty() && sequenceJob?.isActive != true) {
             _isSpeaking.value = false
@@ -167,30 +198,57 @@ class KanaAudioPlayer(private val context: Context) {
         }
     }
 
-    private suspend fun speakInternal(text: String, rate: Float) {
-        val engine = tts
-        if (engine == null || !_isReady.value || text.isBlank()) return
-        engine.setSpeechRate(rate)
+    private suspend fun speakInternal(text: String, rate: Float, allowRecovery: Boolean = true) {
+        val safeText = TtsAudioHelper.clampForTtsLimit(text)
+        if (safeText.isBlank()) return
+        if (!_isReady.value && !readyDeferred.await()) return
+        val engine = tts ?: return
 
-        val id = "kana_${counter.incrementAndGet()}"
-        withTimeoutOrNull(4000L) {
-            suspendCancellableCoroutine<Unit> { cont ->
-                pending[id] = {
-                    if (cont.isActive) cont.resume(Unit)
-                }
-                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-                if (res != TextToSpeech.SUCCESS) {
-                    pending.remove(id)
-                    if (cont.isActive) cont.resume(Unit)
+        TtsAudioHelper.requestSpeechAudioFocus(appContext)
+        TtsAudioHelper.warnIfMediaVolumeMuted(appContext)
+
+        engine.setSpeechRate(rate)
+        val ok = executeSpeak(engine, safeText)
+        if (!ok && allowRecovery) {
+            applyVoiceAndPitch(engine, forcePlainLocale = true)
+            val retriedPlain = executeSpeak(engine, safeText)
+            if (!retriedPlain) {
+                initEngine(preferGoogle = true)
+                if (readyDeferred.await()) {
+                    speakInternal(safeText, rate, allowRecovery = false)
                 }
             }
         }
+    }
+
+    private suspend fun executeSpeak(engine: TextToSpeech, text: String): Boolean {
+        val id = "kana_${counter.incrementAndGet()}"
+        return withTimeoutOrNull(4000L) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                pending[id] = { ok ->
+                    if (cont.isActive) cont.resume(ok)
+                }
+                cont.invokeOnCancellation {
+                    pending.remove(id)
+                    runCatching { engine.stop() }
+                }
+                val params = TtsAudioHelper.createSpeakParams(id)
+                val res = runCatching {
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+                }.getOrDefault(TextToSpeech.ERROR)
+                if (res != TextToSpeech.SUCCESS) {
+                    pending.remove(id)
+                    if (cont.isActive) cont.resume(false)
+                }
+            }
+        } ?: true
     }
 
     fun stop() {
         stopSequence()
         runCatching { tts?.stop() }
         pending.clear()
+        TtsAudioHelper.abandonSpeechAudioFocus(appContext)
         _isSpeaking.value = false
         _activeSpeakingId.value = null
     }
@@ -202,8 +260,8 @@ class KanaAudioPlayer(private val context: Context) {
 
     fun shutdown() {
         stop()
-        scope.cancel()
         runCatching { tts?.shutdown() }
         tts = null
+        scope.cancel()
     }
 }

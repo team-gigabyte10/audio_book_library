@@ -1,9 +1,9 @@
 package com.gigabyte.bookstore.learning.domain.audio
 
 import android.content.Context
-import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import java.util.Locale
 
 /**
@@ -99,10 +99,11 @@ object QuranVoiceManager {
         val arVoices = voices.filter { it.locale?.language.equals("ar", ignoreCase = true) }
         if (arVoices.isEmpty()) return MaleVoiceSelection(null, isVerifiedMale = false)
 
-        val installed = arVoices.filterNot {
-            it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-        }
-        val pool = if (installed.isNotEmpty()) installed else arVoices
+        val installed = arVoices.filter { TtsAudioHelper.isVoiceInstalled(it) }
+        if (installed.isEmpty()) return MaleVoiceSelection(null, isVerifiedMale = false)
+
+        val offline = installed.filter { TtsAudioHelper.isOfflineVoice(it) }
+        val pool = if (offline.isNotEmpty()) offline else installed
 
         val verifiedMales = pool.filter {
             classifyArabicVoiceGender(it.name, it.features.orEmpty()) == VoiceGenderClass.MALE
@@ -130,10 +131,11 @@ object QuranVoiceManager {
         val bnVoices = voices.filter { it.locale?.language.equals("bn", ignoreCase = true) }
         if (bnVoices.isEmpty()) return MaleVoiceSelection(null, isVerifiedMale = false)
 
-        val installed = bnVoices.filterNot {
-            it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-        }
-        val pool = if (installed.isNotEmpty()) installed else bnVoices
+        val installed = bnVoices.filter { TtsAudioHelper.isVoiceInstalled(it) }
+        if (installed.isEmpty()) return MaleVoiceSelection(null, isVerifiedMale = false)
+
+        val offline = installed.filter { TtsAudioHelper.isOfflineVoice(it) }
+        val pool = if (offline.isNotEmpty()) offline else installed
 
         val verifiedMales = pool.filter {
             classifyBanglaVoiceGender(it.name, it.features.orEmpty()) == VoiceGenderClass.MALE
@@ -154,10 +156,11 @@ object QuranVoiceManager {
 
     private fun rateVoiceClarity(voice: Voice): Int {
         var score = voice.quality
-        if (!voice.isNetworkConnectionRequired) score += 30
+        // Always prioritize installed offline voices over network-only voices so speech works reliably offline
+        if (TtsAudioHelper.isOfflineVoice(voice)) score += 120
         val name = voice.name.lowercase(Locale.ROOT)
-        if (name.contains("network") || name.contains("wavenet") || name.contains("neural") || name.contains("hd")) {
-            score += 60
+        if (name.contains("wavenet") || name.contains("neural") || name.contains("hd")) {
+            score += 40
         }
         if (voice.locale?.country.equals("SA", ignoreCase = true)) {
             score += 20
@@ -177,15 +180,6 @@ object QuranVoiceManager {
         if (isVerifiedMale) 0.94f else 0.80f
 
     fun openDeviceTtsSettings(context: Context) {
-        val ttsIntent = Intent("com.android.settings.TTS_SETTINGS").apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        val ok = runCatching { context.startActivity(ttsIntent) }.isSuccess
-        if (!ok) {
-            val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            runCatching { context.startActivity(installIntent) }
-        }
+        TtsAudioHelper.openTtsSettings(context)
     }
 }
