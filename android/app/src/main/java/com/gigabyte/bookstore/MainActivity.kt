@@ -72,17 +72,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             val app = application as? BanglaAudiobookApp
-            app?.player?.stopAndClose()
-            app?.ttsManager?.stop()
+            val isAudiobookPlaying = app?.player?.playbackState?.value?.isPlaying == true
+            // Keep active audiobook playback & ForegroundService running smoothly when phone locks or minimizes
+            if (!isAudiobookPlaying) {
+                app?.ttsManager?.stop()
+            }
             app?.stopLessonAudioIfInitialized()
         }
     }
 
     override fun onDestroy() {
-        if (!isChangingConfigurations) {
+        if (isFinishing && !isChangingConfigurations) {
             val app = application as? BanglaAudiobookApp
-            app?.player?.stopAndClose()
-            app?.ttsManager?.stop()
+            val isAudiobookPlaying = app?.player?.playbackState?.value?.isPlaying == true
+            if (!isAudiobookPlaying) {
+                app?.player?.stopAndClose()
+                app?.ttsManager?.stop()
+            }
             app?.stopLessonAudioIfInitialized()
         }
         super.onDestroy()

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.MainActivity
@@ -17,11 +18,37 @@ import android.content.pm.ServiceInfo
 
 class AudiobookForegroundService : Service() {
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        wakeLock = pm?.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "BanglaAudiobook::PlaybackWakeLock"
+        )?.apply {
+            setReferenceCounted(false)
+        }
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            val wl = wakeLock ?: return
+            // Bounded 2-hour timeout refreshed on chapter/play updates so CPU stays awake between TTS chunks while locked
+            wl.acquire(2L * 60L * 60L * 1000L)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            val wl = wakeLock ?: return
+            if (wl.isHeld) {
+                wl.release()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -41,6 +68,7 @@ class AudiobookForegroundService : Service() {
                 player?.nextChapter()
             }
             ACTION_STOP -> {
+                releaseWakeLock()
                 player?.pause(updateNotification = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -52,13 +80,22 @@ class AudiobookForegroundService : Service() {
         }
 
         val title = intent?.getStringExtra("TITLE")
-            ?: player?.playbackState?.value?.bookTitle
+            ?: player?.playbackState?.value?.bookTitle?.takeIf { it.isNotBlank() }
             ?: "বাংলা অডিওবুক"
         val chapter = intent?.getStringExtra("CHAPTER")
-            ?: player?.playbackState?.value?.chapterTitle
+            ?: player?.playbackState?.value?.chapterTitle?.takeIf { it.isNotBlank() }
             ?: "অধ্যায়"
-        val isPlaying = intent?.getBooleanExtra("IS_PLAYING", player?.playbackState?.value?.isPlaying ?: false)
-            ?: false
+        val isPlaying = if (action == ACTION_UPDATE && intent != null && intent.hasExtra("IS_PLAYING")) {
+            intent.getBooleanExtra("IS_PLAYING", false)
+        } else {
+            player?.playbackState?.value?.isPlaying ?: false
+        }
+
+        if (isPlaying) {
+            acquireWakeLock()
+        } else {
+            releaseWakeLock()
+        }
 
         val notification = buildNotification(title, chapter, isPlaying)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -71,11 +108,12 @@ class AudiobookForegroundService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        return START_NOT_STICKY
+        return if (isPlaying) START_STICKY else START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        releaseWakeLock()
         val app = application as? BanglaAudiobookApp
         app?.player?.stopAndClose()
         app?.ttsManager?.stop()
@@ -84,10 +122,23 @@ class AudiobookForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
         val app = application as? BanglaAudiobookApp
         app?.ttsManager?.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+    }
+
+    private fun buildServiceActionPendingIntent(requestCode: Int, action: String): PendingIntent {
+        val intent = Intent(this, AudiobookForegroundService::class.java).apply {
+            this.action = action
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
+        }
     }
 
     private fun buildNotification(title: String, chapter: String, isPlaying: Boolean): Notification {
@@ -99,37 +150,10 @@ class AudiobookForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val prevIntent = Intent(this, AudiobookForegroundService::class.java).apply {
-            action = ACTION_PREVIOUS
-        }
-        val prevPendingIntent = PendingIntent.getService(
-            this, 1, prevIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val playPauseIntent = Intent(this, AudiobookForegroundService::class.java).apply {
-            action = ACTION_PLAY_PAUSE
-        }
-        val playPausePendingIntent = PendingIntent.getService(
-            this, 2, playPauseIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val nextIntent = Intent(this, AudiobookForegroundService::class.java).apply {
-            action = ACTION_NEXT
-        }
-        val nextPendingIntent = PendingIntent.getService(
-            this, 3, nextIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = Intent(this, AudiobookForegroundService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            this, 4, stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val prevPendingIntent = buildServiceActionPendingIntent(1, ACTION_PREVIOUS)
+        val playPausePendingIntent = buildServiceActionPendingIntent(2, ACTION_PLAY_PAUSE)
+        val nextPendingIntent = buildServiceActionPendingIntent(3, ACTION_NEXT)
+        val stopPendingIntent = buildServiceActionPendingIntent(4, ACTION_STOP)
 
         val playPauseIcon = if (isPlaying) {
             android.R.drawable.ic_media_pause

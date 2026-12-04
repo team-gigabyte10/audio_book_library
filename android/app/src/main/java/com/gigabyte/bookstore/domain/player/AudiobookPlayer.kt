@@ -48,6 +48,7 @@ class AudiobookPlayer(
 
     private var sleepTimerJob: Job? = null
     private var sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF
+    private var lastNotifiedKey: String? = null
     private val audioFocusManager = com.gigabyte.bookstore.domain.audio.AppAudioFocusManager(context) {
         if (_playbackState.value.isPlaying) {
             pause()
@@ -240,6 +241,8 @@ class AudiobookPlayer(
         saveCurrentPosition()
         if (updateNotification) {
             updateForegroundServiceNotification()
+        } else {
+            lastNotifiedKey = null
         }
     }
 
@@ -466,11 +469,15 @@ class AudiobookPlayer(
     }
 
     private fun startForegroundServiceNotification() {
+        val state = _playbackState.value
+        val key = "${state.bookTitle}|${state.chapterTitle}|true"
+        if (lastNotifiedKey == key) return
+        lastNotifiedKey = key
         try {
             val intent = Intent(context, AudiobookForegroundService::class.java).apply {
                 action = AudiobookForegroundService.ACTION_UPDATE
-                putExtra("TITLE", _playbackState.value.bookTitle)
-                putExtra("CHAPTER", _playbackState.value.chapterTitle)
+                putExtra("TITLE", state.bookTitle)
+                putExtra("CHAPTER", state.chapterTitle)
                 putExtra("IS_PLAYING", true)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -484,20 +491,29 @@ class AudiobookPlayer(
     }
 
     private fun updateForegroundServiceNotification() {
+        val state = _playbackState.value
+        val key = "${state.bookTitle}|${state.chapterTitle}|${state.isPlaying}"
+        if (lastNotifiedKey == key) return
+        lastNotifiedKey = key
         try {
             val intent = Intent(context, AudiobookForegroundService::class.java).apply {
                 action = AudiobookForegroundService.ACTION_UPDATE
-                putExtra("TITLE", _playbackState.value.bookTitle)
-                putExtra("CHAPTER", _playbackState.value.chapterTitle)
-                putExtra("IS_PLAYING", _playbackState.value.isPlaying)
+                putExtra("TITLE", state.bookTitle)
+                putExtra("CHAPTER", state.chapterTitle)
+                putExtra("IS_PLAYING", state.isPlaying)
             }
-            context.startService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
     fun stopService() {
+        lastNotifiedKey = null
         try {
             val intent = Intent(context, AudiobookForegroundService::class.java)
             context.stopService(intent)
