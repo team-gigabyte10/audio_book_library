@@ -13,6 +13,7 @@ import com.gigabyte.bookstore.data.repository.AudiobookRepository
 import com.gigabyte.bookstore.data.repository.HashirGolpoRepository
 import com.gigabyte.bookstore.data.repository.MotivationalStoryRepository
 import com.gigabyte.bookstore.data.repository.CommunicationSkillRepository
+import com.gigabyte.bookstore.data.repository.HomeRepository
 import com.gigabyte.bookstore.data.repository.UserRepository
 import com.gigabyte.bookstore.data.repository.BookSyncManager
 import com.gigabyte.bookstore.domain.player.AudiobookPlayer
@@ -59,6 +60,10 @@ class BanglaAudiobookApp : Application(), ImageLoaderFactory {
 
     val userRepository: UserRepository by lazy {
         UserRepository(this, preferences)
+    }
+
+    val homeRepository: HomeRepository by lazy {
+        HomeRepository()
     }
 
     val hashirGolpoRepository: HashirGolpoRepository by lazy {
@@ -151,32 +156,12 @@ class BanglaAudiobookApp : Application(), ImageLoaderFactory {
         // Ensure English learning content is imported/updated on launch
         learningContent.ensureLoaded()
 
-        // Listen to dynamic Course Unlock Policy from Firebase Firestore
-        try {
-            userRepository.listenCourseUnlockPolicy()
-        } catch (e: Exception) {
-            android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to course policy", e)
-        }
-
-        // Listen to dynamic Book Unlock Policy from Firebase Firestore
-        try {
-            userRepository.listenBookUnlockPolicy()
-        } catch (e: Exception) {
-            android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to book policy", e)
-        }
-
-        // Listen to dynamic Live Translate Policy from Firebase Firestore
-        try {
-            userRepository.listenLiveTranslatePolicy()
-        } catch (e: Exception) {
-            android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to live translate policy", e)
-        }
-
-        // Listen to dynamic pricing & referral bonuses from Firebase Firestore
-        try {
-            userRepository.listenAppPricingConfig()
-        } catch (e: Exception) {
-            android.util.Log.e("BanglaAudiobookApp", "Failed to start listening to pricing config", e)
+        // Fetch dynamic policies & pricing once per launch (avoids 4 always-on Firestore snapshot sockets)
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { userRepository.fetchCourseUnlockPolicy() }
+            runCatching { userRepository.fetchBookUnlockPolicy() }
+            runCatching { userRepository.fetchLiveTranslatePolicy() }
+            runCatching { userRepository.fetchAppPricingConfig() }
         }
 
         // Initialize Meta Audience Network SDK BEFORE Google Mobile Ads so AdMob Bidding Mediation
@@ -222,6 +207,8 @@ class BanglaAudiobookApp : Application(), ImageLoaderFactory {
         super.onTerminate()
         try {
             userRepository.stopListeningCourseUnlockPolicy()
+            userRepository.stopListeningBookUnlockPolicy()
+            userRepository.stopListeningLiveTranslatePolicy()
             userRepository.stopListeningAppPricingConfig()
         } catch (e: Exception) {}
         ttsManager.shutdown()

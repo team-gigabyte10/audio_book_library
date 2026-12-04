@@ -111,6 +111,7 @@ import com.gigabyte.bookstore.learning.presentation.lesson.quranTextStyle
 import com.gigabyte.bookstore.learning.presentation.lesson.urduTextStyle
 import com.gigabyte.bookstore.presentation.components.AppBackground
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
 private val BANGLA_SAMPLE_PHRASES = listOf(
     "আপনি কেমন আছেন?",
@@ -131,7 +132,7 @@ fun LiveTranslatorScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val speechState by viewModel.speechState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val accent = Color(uiState.selectedLanguage.accentHex)
+    val accent = Color(uiState.selectedLanguage.accentHex).adaptiveAccent()
     val activity = context as? Activity
     val sessionStartTimeMs = remember { System.currentTimeMillis() }
     var hasShownSessionInterstitial by remember { mutableStateOf(false) }
@@ -165,6 +166,12 @@ fun LiveTranslatorScreen(
                 onAdClosed = {}
             )
         }
+    }
+
+    // Stop microphone capture & pronunciation audio cleanly if the app goes to background
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.stopVoiceCapture()
+        viewModel.stopSpeaking()
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(

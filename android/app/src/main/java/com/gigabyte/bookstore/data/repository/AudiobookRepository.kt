@@ -170,11 +170,16 @@ class AudiobookRepository(
                 existing.filePath.isNotBlank() &&
                 existingChapters.isNotEmpty()
 
-            if (isFullyIndexed) {
+            if (isFullyIndexed && existing != null) {
                 val isNewLocalCover = !coverPath.isNullOrBlank() && !coverPath.startsWith("http")
-                val existingCoverIsRemoteOrBlank = existing!!.coverPath.isNullOrBlank() || existing.coverPath!!.startsWith("http")
-                if (isNewLocalCover && existingCoverIsRemoteOrBlank) {
-                    bookDao.updateCoverPath(bookId.removeSuffix("_full"), coverPath!!)
+                val existingCover = existing.coverPath
+                val existingCoverIsRemoteOrBlank = existingCover.isNullOrBlank() || existingCover.startsWith("http")
+                if (isNewLocalCover && existingCoverIsRemoteOrBlank && coverPath != null) {
+                    bookDao.updateCoverPath(bookId, coverPath)
+                    val baseId = bookId.removeSuffix("_full")
+                    if (baseId != bookId) {
+                        bookDao.updateCoverPath(baseId, coverPath)
+                    }
                     return@withContext existing.copy(coverPath = coverPath).toDomainModel()
                 }
                 return@withContext existing.toDomainModel()
@@ -206,7 +211,9 @@ class AudiobookRepository(
 
     suspend fun updateBookCoverPath(bookId: String, localCoverPath: String) = withContext(Dispatchers.IO) {
         try {
-            bookDao.updateCoverPath(bookId.removeSuffix("_full"), localCoverPath)
+            val baseId = bookId.removeSuffix("_full")
+            bookDao.updateCoverPath(baseId, localCoverPath)
+            bookDao.updateCoverPath("${baseId}_full", localCoverPath)
         } catch (e: Exception) {
             e.printStackTrace()
         }

@@ -9,6 +9,7 @@ import com.gigabyte.bookstore.learning.data.PartSummary
 import com.gigabyte.bookstore.learning.data.PartWithLessons
 import com.gigabyte.bookstore.learning.data.content.ContentState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,8 @@ class LearnHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val isSpeaking: StateFlow<Boolean> = app.ttsManager.isSpeaking
 
     private var hasAutoPlayedWelcome = false
+    private var greetingJob: Job? = null
+    private var isGreetingActive = false
 
     val welcomeText: String by lazy {
         loadWelcomeText()
@@ -59,6 +62,11 @@ class LearnHomeViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun playWelcomeGreeting(language: String = "english", force: Boolean = false) {
         if (hasAutoPlayedWelcome && !force) return
+        // Do not auto-interrupt an active audiobook playing in background; only interrupt on explicit user tap (force=true)
+        if (!force && app.player.playbackState.value.isPlaying) {
+            hasAutoPlayedWelcome = true
+            return
+        }
         hasAutoPlayedWelcome = true
 
         val isQuranGreeting = language.equals("quran", ignoreCase = true) || language.startsWith("qr")
@@ -84,14 +92,28 @@ class LearnHomeViewModel(application: Application) : AndroidViewModel(applicatio
             welcomeText
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        greetingJob?.cancel()
+        greetingJob = viewModelScope.launch(Dispatchers.Main) {
             delay(400) // Small delay to let screen transition settle
+            if (app.player.playbackState.value.isPlaying) {
+                if (!force) return@launch
+                app.player.pause()
+            }
+            isGreetingActive = true
             app.ttsManager.speakChunk(text, 0, preferMaleVoice = isQuranGreeting)
         }
     }
 
     fun stopWelcomeGreeting() {
-        app.ttsManager.stop()
+        greetingJob?.cancel()
+        greetingJob = null
+        if (isGreetingActive) {
+            isGreetingActive = false
+            // Only stop TTS if an audiobook isn't actively playing
+            if (!app.player.playbackState.value.isPlaying) {
+                app.ttsManager.stop()
+            }
+        }
     }
 
     override fun onCleared() {

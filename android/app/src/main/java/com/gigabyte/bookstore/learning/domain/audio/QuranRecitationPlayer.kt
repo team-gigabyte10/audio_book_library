@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -105,21 +106,28 @@ class QuranRecitationPlayer(private val context: Context) {
 
     private suspend fun playFromSource(rate: Float, configure: (MediaPlayer) -> Unit): Boolean {
         stop()
+        TtsAudioHelper.requestSpeechAudioFocus(context)
+        TtsAudioHelper.warnIfMediaVolumeMuted(context)
         // 120s timeout so long ayahs like Ayatul Kursi never cut off at slow 0.72x Tartil speed
         val result = withTimeoutOrNull(120_000L) {
             suspendCancellableCoroutine<Boolean> { cont ->
                 val player = MediaPlayer()
                 activePlayer = player
                 val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+                var myStopCb: (() -> Unit)? = null
 
                 fun finish(success: Boolean) {
                     if (settled.compareAndSet(false, true)) {
-                        activeStopCallback = null
+                        if (activeStopCallback === myStopCb) {
+                            activeStopCallback = null
+                        }
                         releasePlayer(player)
+                        TtsAudioHelper.abandonSpeechAudioFocus(context)
                         if (cont.isActive) cont.resume(success)
                     }
                 }
-                activeStopCallback = { finish(false) }
+                myStopCb = { finish(false) }
+                activeStopCallback = myStopCb
 
                 runCatching {
                     player.setAudioAttributes(

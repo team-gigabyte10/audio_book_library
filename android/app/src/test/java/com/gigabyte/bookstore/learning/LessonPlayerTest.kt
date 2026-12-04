@@ -41,7 +41,7 @@ class LessonPlayerTest {
     @Test
     fun `plays the whole queue then finishes`() = runTest {
         val engine = FakeEngine()
-        val player = LessonPlayer(engine, backgroundScope)
+        val player = LessonPlayer(engine, this)
         player.load(steps)
         player.play()
         advanceUntilIdle()
@@ -53,7 +53,7 @@ class LessonPlayerTest {
     @Test
     fun `without auto advance it stops at the end of each item`() = runTest {
         val engine = FakeEngine()
-        val player = LessonPlayer(engine, backgroundScope).apply { autoAdvance = false }
+        val player = LessonPlayer(engine, this).apply { autoAdvance = false }
         player.load(steps)
         player.play()
         advanceUntilIdle()
@@ -90,7 +90,7 @@ class LessonPlayerTest {
     @Test
     fun `next item jumps and load resumes at a given item`() = runTest {
         val engine = FakeEngine()
-        val player = LessonPlayer(engine, backgroundScope)
+        val player = LessonPlayer(engine, this)
         player.load(steps, startItem = 1)
         assertEquals(1, player.state.value.itemIndex)
         player.previousItem()

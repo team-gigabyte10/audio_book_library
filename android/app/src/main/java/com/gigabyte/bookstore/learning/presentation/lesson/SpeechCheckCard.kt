@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.gigabyte.bookstore.learning.domain.model.LessonItem
 import com.gigabyte.bookstore.learning.domain.speech.SpeechMatch
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
 /** ID prefix of the Japanese standard course (tools/japanese/build_standard_course.py). */
 internal const val JP_STANDARD_PREFIX = "jp-std-"
@@ -97,7 +98,7 @@ fun SpeechCheckCard(
         )
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(item.id) {
         onDispose {
             try {
                 recognizer?.destroy()
@@ -189,9 +190,9 @@ fun SpeechCheckCard(
                 }
                 is SpeechCheckState.Checked -> {
                     val (text, color) = when (s.result) {
-                        SpeechMatch.Result.MATCH -> "✓ ঠিক হয়েছে!" to Color(0xFF2E7D32)
-                        SpeechMatch.Result.NEAR -> "প্রায় ঠিক। আরেকবার চেষ্টা করুন।" to Color(0xFFEF6C00)
-                        SpeechMatch.Result.NO_MATCH -> "আবার শুনুন, তারপর বলুন।" to Color(0xFFC62828)
+                        SpeechMatch.Result.MATCH -> "✓ ঠিক হয়েছে!" to Color(0xFF2E7D32).adaptiveAccent()
+                        SpeechMatch.Result.NEAR -> "প্রায় ঠিক। আরেকবার চেষ্টা করুন।" to Color(0xFFEF6C00).adaptiveAccent()
+                        SpeechMatch.Result.NO_MATCH -> "আবার শুনুন, তারপর বলুন।" to Color(0xFFC62828).adaptiveAccent()
                     }
                     Text(text, color = color, fontWeight = FontWeight.Bold)
                     if (s.heard.isNotBlank()) {

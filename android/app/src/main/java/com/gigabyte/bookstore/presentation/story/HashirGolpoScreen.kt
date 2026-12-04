@@ -728,7 +728,10 @@ private fun HashirGolpoReaderBottomSheet(
                                 "${story.title}\n\n${story.content}\n\n- হাসির গল্প সংকলন (Audiobook Library)"
                             )
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "গল্প শেয়ার করুন"))
+                        com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
+                        runCatching {
+                            context.startActivity(Intent.createChooser(shareIntent, "গল্প শেয়ার করুন"))
+                        }
                     },
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))

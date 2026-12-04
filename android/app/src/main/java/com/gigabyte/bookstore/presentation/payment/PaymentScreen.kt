@@ -80,7 +80,7 @@ fun PaymentScreen(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as BanglaAudiobookApp
-    val userRepository = remember { UserRepository(context.applicationContext as Application, app.appPreferences) }
+    val userRepository = remember { app.userRepository }
     val scope = rememberCoroutineScope()
 
     val isLoggedIn by app.appPreferences.isLoggedIn.collectAsStateWithLifecycle()
@@ -743,6 +743,7 @@ fun PaymentScreen(
 
                         // Segmented Action Cards for Self vs Course Sell
                         val resellBonus = pricingConfig.getReferralBonus(selectedPackage.id, selectedPackage.price).toInt()
+                        val emeraldText = if (com.gigabyte.bookstore.ui.theme.LocalIsDarkTheme.current) Color(0xFF6EE7B7) else Color(0xFF047857)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -766,7 +767,7 @@ fun PaymentScreen(
                                     Icon(
                                         imageVector = Icons.Default.Person,
                                         contentDescription = null,
-                                        tint = if (!isGiftMode) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (!isGiftMode) emeraldText else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -774,7 +775,7 @@ fun PaymentScreen(
                                         text = "👤 নিজের জন্য",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = if (!isGiftMode) Color(0xFF047857) else MaterialTheme.colorScheme.onSurface
+                                        color = if (!isGiftMode) emeraldText else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "১-ক্লিকে আনলক",
@@ -802,7 +803,7 @@ fun PaymentScreen(
                                     Icon(
                                         imageVector = Icons.Default.MonetizationOn,
                                         contentDescription = null,
-                                        tint = if (isGiftMode) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isGiftMode) emeraldText else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -810,7 +811,7 @@ fun PaymentScreen(
                                         text = "💼 কোর্স বিক্রি",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = if (isGiftMode) Color(0xFF047857) else MaterialTheme.colorScheme.onSurface
+                                        color = if (isGiftMode) emeraldText else MaterialTheme.colorScheme.onSurface
                                     )
                                     Surface(
                                         color = Color(0xFF10B981),
@@ -1063,16 +1064,21 @@ fun PaymentScreen(
                                 }
                             }
 
-                            if (recipientValidation != null) {
-                                val isCurrentPackageUnlockedForRecipient = recipientValidation!!.isPackageUnlocked(selectedPackage.id)
-                                val recipientAvailable = packages.filter { !recipientValidation!!.isPackageUnlocked(it.id) }
-                                val recipientOwned = packages.filter { recipientValidation!!.isPackageUnlocked(it.id) }
+                            recipientValidation?.let { validRecipient ->
+                                val isDarkPay = com.gigabyte.bookstore.ui.theme.LocalIsDarkTheme.current
+                                val errHeading = if (isDarkPay) Color(0xFFFCA5A5) else Color(0xFF991B1B)
+                                val errSub = if (isDarkPay) Color(0xFFFECACA) else Color(0xFFB91C1C)
+                                val okHeading = if (isDarkPay) Color(0xFF6EE7B7) else Color(0xFF065F46)
+                                val okSub = if (isDarkPay) Color(0xFFA7F3D0) else Color(0xFF047857)
+                                val isCurrentPackageUnlockedForRecipient = validRecipient.isPackageUnlocked(selectedPackage.id)
+                                val recipientAvailable = packages.filter { !validRecipient.isPackageUnlocked(it.id) }
+                                val recipientOwned = packages.filter { validRecipient.isPackageUnlocked(it.id) }
 
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Card(
                                     shape = RoundedCornerShape(8.dp),
                                     colors = CardDefaults.cardColors(
-                                        containerColor = if (isCurrentPackageUnlockedForRecipient) Color(0xFFEF4444).copy(alpha = 0.12f) else Color(0xFF10B981).copy(alpha = 0.12f)
+                                        containerColor = if (isCurrentPackageUnlockedForRecipient) Color(0xFFEF4444).copy(alpha = 0.14f) else Color(0xFF10B981).copy(alpha = 0.14f)
                                     ),
                                     border = BorderStroke(1.dp, if (isCurrentPackageUnlockedForRecipient) Color(0xFFEF4444) else Color(0xFF10B981)),
                                     modifier = Modifier.fillMaxWidth()
@@ -1087,10 +1093,10 @@ fun PaymentScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
                                             Text(
-                                                text = "প্রাপক: ${recipientValidation!!.name} (${recipientValidation!!.email})",
+                                                text = "প্রাপক: ${validRecipient.name} (${validRecipient.email})",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp,
-                                                color = if (isCurrentPackageUnlockedForRecipient) Color(0xFF991B1B) else Color(0xFF065F46)
+                                                color = if (isCurrentPackageUnlockedForRecipient) errHeading else okHeading
                                             )
                                             Text(
                                                 text = if (isCurrentPackageUnlockedForRecipient)
@@ -1098,7 +1104,7 @@ fun PaymentScreen(
                                                 else
                                                     "✅ '${selectedPackage.title}' এর জন্য প্রাপক প্রস্তুত। ব্যালেন্স দিয়ে রেফার করুন।",
                                                 fontSize = 11.5.sp,
-                                                color = if (isCurrentPackageUnlockedForRecipient) Color(0xFFB91C1C) else Color(0xFF047857)
+                                                color = if (isCurrentPackageUnlockedForRecipient) errSub else okSub
                                             )
                                         }
                                     }
@@ -1176,7 +1182,7 @@ fun PaymentScreen(
                                                                     text = "+৳$bonus লাভ",
                                                                     fontSize = 10.sp,
                                                                     fontWeight = FontWeight.Bold,
-                                                                    color = if (isChosen) Color.White else Color(0xFF047857),
+                                                                    color = if (isChosen) Color.White else okSub,
                                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                                 )
                                                             }

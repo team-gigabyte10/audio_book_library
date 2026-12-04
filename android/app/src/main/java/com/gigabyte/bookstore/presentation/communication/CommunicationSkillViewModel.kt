@@ -7,6 +7,7 @@ import com.gigabyte.bookstore.BanglaAudiobookApp
 import com.gigabyte.bookstore.data.models.CommunicationCategory
 import com.gigabyte.bookstore.data.models.CommunicationSkill
 import com.gigabyte.bookstore.domain.parser.MarkdownCleaner
+import com.gigabyte.bookstore.domain.parser.SentenceChunker
 import com.gigabyte.bookstore.domain.tts.TTSPlaybackListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,17 +49,30 @@ class CommunicationSkillViewModel(application: Application) : AndroidViewModel(a
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private var skillChunks: List<String> = emptyList()
+    private var isReadingSkill: Boolean = false
+
     private val ttsListener = object : TTSPlaybackListener {
         override fun onChunkStarted(utteranceId: String, chunkIndex: Int) {
+            if (!isReadingSkill) return
             _isSpeaking.value = true
         }
 
         override fun onChunkCompleted(utteranceId: String, chunkIndex: Int) {
-            _isSpeaking.value = false
-            _speakingSkillId.value = null
+            if (!isReadingSkill) return
+            val nextIdx = chunkIndex + 1
+            if (nextIdx < skillChunks.size) {
+                ttsManager.speakChunk(skillChunks[nextIdx], nextIdx)
+            } else {
+                isReadingSkill = false
+                _isSpeaking.value = false
+                _speakingSkillId.value = null
+            }
         }
 
         override fun onPlaybackError(utteranceId: String, errorMessage: String) {
+            if (!isReadingSkill) return
+            isReadingSkill = false
             _isSpeaking.value = false
             _speakingSkillId.value = null
         }
@@ -109,6 +123,7 @@ class CommunicationSkillViewModel(application: Application) : AndroidViewModel(a
     }
 
     private fun playAudio(skill: CommunicationSkill) {
+        if (app.player.playbackState.value.isPlaying) app.player.pause()
         ttsManager.stop()
         ttsManager.resetToBanglaLanguage()
         _speakingSkillId.value = skill.id
@@ -128,14 +143,26 @@ class CommunicationSkillViewModel(application: Application) : AndroidViewModel(a
         }
 
         val cleaned = MarkdownCleaner.cleanForTTS(speechText)
-        val success = ttsManager.speakChunk(cleaned, 0)
+        val chunks = SentenceChunker.splitIntoChunks(cleaned).map { it.text }.ifEmpty { listOf(cleaned) }
+        skillChunks = chunks
+        isReadingSkill = true
+        val success = ttsManager.speakChunk(chunks[0], 0)
         _isSpeaking.value = success
+        if (!success && ttsManager.voiceStatus.value !is com.gigabyte.bookstore.domain.tts.TTSVoiceStatus.Checking) {
+            isReadingSkill = false
+            _speakingSkillId.value = null
+        }
     }
 
     fun stopAudio() {
-        ttsManager.stop()
+        val ownedTts = isReadingSkill || _isSpeaking.value
+        isReadingSkill = false
+        skillChunks = emptyList()
         _isSpeaking.value = false
         _speakingSkillId.value = null
+        if (ownedTts) {
+            ttsManager.stop()
+        }
     }
 
     private fun applyFilter() {

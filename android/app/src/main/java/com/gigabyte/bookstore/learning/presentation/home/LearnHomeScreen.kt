@@ -423,8 +423,17 @@ fun LearnHomeScreen(
                 ) {
                     item {
                         val translatorLang = remember(language) { TranslatorLanguage.fromKey(language) }
-                        val isLiveSpokenAccessible = remember {
-                            (context.applicationContext as? BanglaAudiobookApp)?.appPreferences?.isLiveSpokenAccessible() ?: false
+                        val appPrefs = remember(context) {
+                            (context.applicationContext as? BanglaAudiobookApp)?.appPreferences
+                        }
+                        val unlockedBundles by (appPrefs?.unlockedBundles?.collectAsStateWithLifecycle()
+                            ?: remember { androidx.compose.runtime.mutableStateOf(emptySet<String>()) })
+                        val userStatus by (appPrefs?.userStatus?.collectAsStateWithLifecycle()
+                            ?: remember { androidx.compose.runtime.mutableStateOf("") })
+                        val isAdminFlag by (appPrefs?.isAdmin?.collectAsStateWithLifecycle()
+                            ?: remember { androidx.compose.runtime.mutableStateOf(false) })
+                        val isLiveSpokenAccessible = remember(unlockedBundles, userStatus, isAdminFlag) {
+                            appPrefs?.isLiveSpokenAccessible() ?: false
                         }
                         CourseLiveTranslatorCard(
                             translatorLanguage = translatorLang,

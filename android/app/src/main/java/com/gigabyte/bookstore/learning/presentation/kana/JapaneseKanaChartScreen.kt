@@ -77,11 +77,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gigabyte.bookstore.learning.domain.audio.JapaneseVoiceGender
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
-private val JapaneseCrimson = Color(0xFFC62828)
-private val JapaneseRose = Color(0xFFD81B60)
-private val JapaneseIndigo = Color(0xFF283593)
-private val JapaneseTeal = Color(0xFF00695C)
+private val JapaneseCrimsonFill = Color(0xFFC62828)
+private val JapaneseIndigoFill = Color(0xFF283593)
+private val JapaneseCrimson: Color @Composable get() = Color(0xFFC62828).adaptiveAccent()
+private val JapaneseRose: Color @Composable get() = Color(0xFFD81B60).adaptiveAccent()
+private val JapaneseIndigo: Color @Composable get() = Color(0xFF283593).adaptiveAccent()
+private val JapaneseTeal: Color @Composable get() = Color(0xFF00695C).adaptiveAccent()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +104,10 @@ fun JapaneseKanaChartScreen(
     val isSpeaking by viewModel.audioPlayer.isSpeaking.collectAsState()
     val activeSpeakingId by viewModel.audioPlayer.activeSpeakingId.collectAsState()
     val context = LocalContext.current
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.audioPlayer.stop()
+    }
 
     Scaffold(
         topBar = {
@@ -300,7 +307,7 @@ private fun ScriptModeSelector(
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = JapaneseCrimson,
+                    selectedContainerColor = JapaneseCrimsonFill,
                     selectedLabelColor = Color.White
                 ),
                 border = FilterChipDefaults.filterChipBorder(
@@ -784,7 +791,7 @@ private fun VoiceQuickControlBar(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = JapaneseCrimson,
+                        selectedContainerColor = JapaneseCrimsonFill,
                         selectedLabelColor = Color.White
                     ),
                     border = FilterChipDefaults.filterChipBorder(
@@ -806,7 +813,7 @@ private fun VoiceQuickControlBar(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = JapaneseCrimson,
+                        selectedContainerColor = JapaneseCrimsonFill,
                         selectedLabelColor = Color.White
                     ),
                     border = FilterChipDefaults.filterChipBorder(
@@ -931,7 +938,7 @@ private fun JapaneseVoiceSettingsSheetContent(
         Button(
             onClick = onPlayTestPhrase,
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = JapaneseCrimson),
+            colors = ButtonDefaults.buttonColors(containerColor = JapaneseCrimsonFill),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -973,7 +980,7 @@ private fun JapaneseVoiceSettingsSheetContent(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = JapaneseIndigo,
+                        selectedContainerColor = JapaneseIndigoFill,
                         selectedLabelColor = Color.White
                     ),
                     modifier = Modifier.weight(1f)

@@ -134,21 +134,27 @@ class EscbJsonParser {
         var titleBn: String? = null
         var titleTarget: String? = null
         var contentNeeded: String? = null
+        var emitted = false
+        var dirtyAfterEmit = false
 
         fun part() = PartEntity(id, order, level, titleBn, titleTarget, contentNeeded)
 
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
-                "id" -> id = reader.nextString()
-                "order" -> order = reader.nextInt()
-                "level" -> level = reader.stringOrNull() ?: level
-                "title_bn" -> titleBn = reader.stringOrNull()
-                "title_target" -> titleTarget = reader.stringOrNull()
-                "content_needed" -> contentNeeded = reader.stringOrNull()
+                "id" -> { id = reader.nextString(); if (emitted) dirtyAfterEmit = true }
+                "order" -> { order = reader.nextInt(); if (emitted) dirtyAfterEmit = true }
+                "level" -> { level = reader.stringOrNull() ?: level; if (emitted) dirtyAfterEmit = true }
+                "title_bn" -> { titleBn = reader.stringOrNull(); if (emitted) dirtyAfterEmit = true }
+                "title_target" -> { titleTarget = reader.stringOrNull(); if (emitted) dirtyAfterEmit = true }
+                "content_needed" -> { contentNeeded = reader.stringOrNull(); if (emitted) dirtyAfterEmit = true }
                 "lessons" -> {
                     // Lessons reference the part, so emit the part first (fields before "lessons" are known).
-                    sink.onPart(part())
+                    if (!emitted) {
+                        sink.onPart(part())
+                        emitted = true
+                        dirtyAfterEmit = false
+                    }
                     reader.beginArray()
                     while (reader.hasNext()) readLesson(reader, id, sink)
                     reader.endArray()
@@ -157,8 +163,10 @@ class EscbJsonParser {
             }
         }
         reader.endObject()
-        // Re-emit so fields that came after "lessons" (e.g. content_needed) are stored too.
-        sink.onPart(part())
+        // Only emit after lessons if the part had no lessons array OR metadata fields appeared after "lessons".
+        if (!emitted || dirtyAfterEmit) {
+            sink.onPart(part())
+        }
     }
 
     private suspend fun readLesson(reader: JsonReader, partId: String, sink: EscbContentSink) {

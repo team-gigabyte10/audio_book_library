@@ -76,7 +76,7 @@ fun PaymentApprovalScreen(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as BanglaAudiobookApp
-    val userRepository = remember { UserRepository(context.applicationContext as Application, app.appPreferences) }
+    val userRepository = remember { app.userRepository }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val isAdmin by app.appPreferences.isAdmin.collectAsStateWithLifecycle()

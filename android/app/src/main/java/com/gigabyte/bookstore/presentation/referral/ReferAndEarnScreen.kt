@@ -801,13 +801,18 @@ private fun ReferralEarningsSummaryCard(
                     }
 
                     if (onNavigateToPayment != null) {
+                        val buyBorderColor = if (com.gigabyte.bookstore.ui.theme.LocalIsDarkTheme.current) {
+                            Color(0xFF6EE7B7)
+                        } else {
+                            Color(0xFF047857)
+                        }
                         OutlinedButton(
                             onClick = onNavigateToPayment,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, Color(0xFF047857)),
+                            border = BorderStroke(1.2.dp, buyBorderColor),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, tint = Color(0xFF047857), modifier = Modifier.size(16.dp))
+                            Icon(imageVector = Icons.Default.ShoppingBag, contentDescription = null, tint = buyBorderColor, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(text = "কোর্স কিনুন", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
@@ -1096,5 +1101,7 @@ private fun shareReferralIntent(context: Context, referralCode: String, pricingC
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, shareText)
     }
-    context.startActivity(Intent.createChooser(intent, "রেফার কোড শেয়ার করুন"))
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, "রেফার কোড শেয়ার করুন"))
+    }
 }

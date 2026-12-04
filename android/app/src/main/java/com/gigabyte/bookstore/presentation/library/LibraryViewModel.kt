@@ -57,7 +57,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     val voiceStatus: StateFlow<TTSVoiceStatus> = ttsManager.voiceStatus
 
-    val userRepository = com.gigabyte.bookstore.data.repository.UserRepository(application, app.appPreferences)
+    val userRepository = app.userRepository
 
     val userStatus: StateFlow<String> = app.appPreferences.userStatus
     val userName: StateFlow<String> = app.appPreferences.userName

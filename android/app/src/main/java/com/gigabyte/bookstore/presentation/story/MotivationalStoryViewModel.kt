@@ -147,9 +147,10 @@ class MotivationalStoryViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun toggleTts(story: MotivationalStory) {
-        if (_isSpeaking.value) {
+        if (_isSpeaking.value || isReadingStory) {
             stopTts()
         } else {
+            if (app.player.playbackState.value.isPlaying) app.player.pause()
             ttsManager.resetToBanglaLanguage()
             val textToRead = "${story.title}।\n${story.content}"
             val chunks = SentenceChunker.splitIntoChunks(textToRead).map { it.text }.ifEmpty { listOf(textToRead) }
@@ -165,12 +166,13 @@ class MotivationalStoryViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun stopTts() {
+        val ownedTts = isReadingStory || _isSpeaking.value
         isReadingStory = false
         storyChunks = emptyList()
         currentStoryChunkIdx = 0
-        if (_isSpeaking.value) {
+        _isSpeaking.value = false
+        if (ownedTts) {
             ttsManager.stop()
-            _isSpeaking.value = false
         }
     }
 

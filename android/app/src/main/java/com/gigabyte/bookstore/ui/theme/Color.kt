@@ -1,6 +1,25 @@
 package com.gigabyte.bookstore.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+
+/**
+ * Lifts low-luminance accent colors when rendered over dark card surfaces so
+ * icons, badges, and text maintain accessible contrast in Dark Mode.
+ */
+fun Color.adaptiveForDark(isDark: Boolean): Color {
+    if (!isDark) return this
+    return if (luminance() < 0.35f) {
+        lerp(this, Color.White, 0.48f)
+    } else {
+        this
+    }
+}
+
+@Composable
+fun Color.adaptiveAccent(): Color = adaptiveForDark(LocalIsDarkTheme.current)
 
 val TealPrimary = Color(0xFF00695C)
 val TealOnPrimary = Color(0xFFFFFFFF)

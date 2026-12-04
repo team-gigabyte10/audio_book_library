@@ -316,7 +316,7 @@ fun CourseDetailsBottomSheet(
                                                 Icon(
                                                     imageVector = Icons.Default.VolumeUp,
                                                     contentDescription = null,
-                                                    tint = Color.White,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(3.dp))
@@ -324,7 +324,7 @@ fun CourseDetailsBottomSheet(
                                                     text = "TTS পাঠ শুনুন",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontSize = 9.sp,
-                                                        color = Color.White,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
                                                         fontWeight = FontWeight.Bold
                                                     ),
                                                     maxLines = 1,

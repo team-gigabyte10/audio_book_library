@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import com.gigabyte.bookstore.domain.tts.TtsAudioHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -105,6 +106,8 @@ class RegionalAudioPlayer(private val context: Context) {
         configureSource: (MediaPlayer) -> Unit
     ): Boolean {
         stop()
+        TtsAudioHelper.requestSpeechAudioFocus(context)
+        TtsAudioHelper.warnIfMediaVolumeMuted(context)
 
         val result = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
             suspendCancellableCoroutine<Boolean> { continuation ->
@@ -119,15 +122,18 @@ class RegionalAudioPlayer(private val context: Context) {
                 activePlayer = player
 
                 val resumed = java.util.concurrent.atomic.AtomicBoolean(false)
+                var myStopCb: (() -> Unit)? = null
                 fun safeResume(outcome: Boolean) {
                     if (!resumed.compareAndSet(false, true)) return
                     if (activePlayer === player) activePlayer = null
-                    if (activeStopCallback != null) activeStopCallback = null
+                    if (activeStopCallback === myStopCb) activeStopCallback = null
                     runCatching { if (player.isPlaying) player.stop() }
                     runCatching { player.release() }
+                    TtsAudioHelper.abandonSpeechAudioFocus(context)
                     if (continuation.isActive) continuation.resume(outcome)
                 }
-                activeStopCallback = { safeResume(false) }
+                myStopCb = { safeResume(false) }
+                activeStopCallback = myStopCb
 
                 continuation.invokeOnCancellation {
                     safeResume(false)

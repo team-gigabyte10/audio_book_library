@@ -106,12 +106,12 @@ class ContentImporter(
             )
         when {
             meta == null || needsMultiCourseMigration || needsUrduMigration || needsGermanMigration || needsHindiMigration || needsJapaneseMigration || needsEnglishMigration || needsRegionalBanglaMigration || needsQuranMigration || needsChineseMigration || needsArabicSpokenMigration || needsKoreanSpokenMigration -> {
-                import(onProgress)
+                import(onProgress, expectedHash = hash)
                 true
             }
             meta.contentHash != hash -> {
                 // Content asset changed: re-import content and update hash
-                import(onProgress)
+                import(onProgress, expectedHash = hash)
                 true
             }
             meta.appVersionCode != appVersionCode -> {
@@ -122,7 +122,7 @@ class ContentImporter(
         }
     }
 
-    private suspend fun import(onProgress: (Int, Int) -> Unit) {
+    private suspend fun import(onProgress: (Int, Int) -> Unit, expectedHash: String) {
         val parser = EscbJsonParser()
         database.withTransaction {
             dao.clearItems()
@@ -131,6 +131,7 @@ class ContentImporter(
 
             var totalLessons = 0
             var imported = 0
+            var failedAssets = 0
             var primaryHeader: CourseHeader? = null
 
             for (assetName in assetNames) {
@@ -160,15 +161,16 @@ class ContentImporter(
                         }
                     }
                 } catch (e: Exception) {
+                    failedAssets++
                     android.util.Log.e("ContentImporter", "Failed to import $assetName", e)
                 }
             }
 
-            val hash = hashAssets()
+            // Only persist contentHash if every bundled asset imported cleanly; otherwise leave blank so next launch retries
             dao.upsertMeta(
                 ContentMetaEntity(
                     schemaVersion = primaryHeader?.schemaVersion ?: 1,
-                    contentHash = hash,
+                    contentHash = if (failedAssets == 0) expectedHash else "",
                     appVersionCode = appVersionCode,
                     ladder = LadderStep.encode(primaryHeader?.ladder ?: LadderStep.DEFAULT),
                     titleBn = "স্পোকেন ইংলিশ মাস্টারক্লাস",

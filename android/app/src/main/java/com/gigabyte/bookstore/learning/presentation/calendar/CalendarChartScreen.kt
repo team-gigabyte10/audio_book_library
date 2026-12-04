@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +64,7 @@ fun CalendarChartScreen(
     onBackClick: () -> Unit
 ) {
     val config = viewModel.config
-    val accentColor = Color(config.accentColorHex)
+    val accentColor = Color(config.accentColorHex).adaptiveAccent()
 
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val speechRate by viewModel.speechRate.collectAsState()
@@ -72,6 +73,10 @@ fun CalendarChartScreen(
     val isAutoPlaying by viewModel.isAutoPlaying.collectAsState()
     val isSpeaking by viewModel.audioPlayer.isSpeaking.collectAsState()
     val activeSpeakingId by viewModel.audioPlayer.activeSpeakingId.collectAsState()
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.stopAudio()
+    }
 
     Scaffold(
         topBar = {

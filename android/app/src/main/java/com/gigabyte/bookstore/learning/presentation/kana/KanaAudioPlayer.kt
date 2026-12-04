@@ -50,6 +50,7 @@ class KanaAudioPlayer(
     private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private val counter = AtomicLong()
     private var sequenceJob: Job? = null
+    private var singleJob: Job? = null
 
     @Volatile
     private var tts: TextToSpeech? = null
@@ -156,45 +157,76 @@ class KanaAudioPlayer(
         if (utteranceId != null) {
             pending.remove(utteranceId)?.invoke(ok)
         }
-        if (pending.isEmpty() && sequenceJob?.isActive != true) {
+        if (pending.isEmpty() && sequenceJob?.isActive != true && singleJob?.isActive != true) {
             _isSpeaking.value = false
             _activeSpeakingId.value = null
+            TtsAudioHelper.abandonSpeechAudioFocus(appContext)
+        }
+    }
+
+    private fun pauseAudiobookIfPlaying() {
+        val audiobookPlayer = (appContext as? BanglaAudiobookApp)?.player
+        if (audiobookPlayer?.playbackState?.value?.isPlaying == true) {
+            audiobookPlayer.pause()
         }
     }
 
     fun speakLetter(letter: KanaLetter, speechRate: Float = 0.88f) {
-        stopSequence()
-        scope.launch {
+        stopJobs()
+        pauseAudiobookIfPlaying()
+        singleJob = scope.launch {
             _activeSpeakingId.value = letter.id
-            val formatted = JapaneseVoiceManager.formatForClearPronunciation(letter.hiragana)
-            speakInternal(formatted, speechRate)
-            _activeSpeakingId.value = null
-            _isSpeaking.value = false
+            try {
+                val formatted = JapaneseVoiceManager.formatForClearPronunciation(letter.hiragana)
+                speakInternal(formatted, speechRate)
+            } finally {
+                if (_activeSpeakingId.value == letter.id) {
+                    _activeSpeakingId.value = null
+                }
+                if (sequenceJob?.isActive != true) {
+                    _isSpeaking.value = false
+                    TtsAudioHelper.abandonSpeechAudioFocus(appContext)
+                }
+            }
         }
     }
 
     fun speakText(text: String, letterId: String? = null, speechRate: Float = 0.90f) {
-        stopSequence()
-        scope.launch {
+        stopJobs()
+        pauseAudiobookIfPlaying()
+        singleJob = scope.launch {
             if (letterId != null) _activeSpeakingId.value = letterId
-            speakInternal(text, speechRate)
-            if (letterId != null) _activeSpeakingId.value = null
-            _isSpeaking.value = false
+            try {
+                speakInternal(text, speechRate)
+            } finally {
+                if (letterId != null && _activeSpeakingId.value == letterId) {
+                    _activeSpeakingId.value = null
+                }
+                if (sequenceJob?.isActive != true) {
+                    _isSpeaking.value = false
+                    TtsAudioHelper.abandonSpeechAudioFocus(appContext)
+                }
+            }
         }
     }
 
     fun playRowSequence(letters: List<KanaLetter>, speechRate: Float = 0.88f) {
-        stopSequence()
+        stopJobs()
+        pauseAudiobookIfPlaying()
         sequenceJob = scope.launch {
             _isSpeaking.value = true
-            for (letter in letters) {
-                _activeSpeakingId.value = letter.id
-                val formatted = JapaneseVoiceManager.formatForClearPronunciation(letter.hiragana)
-                speakInternal(formatted, speechRate)
-                delay(400L) // Comfortable interval between row letters for learner comprehension
+            try {
+                for (letter in letters) {
+                    _activeSpeakingId.value = letter.id
+                    val formatted = JapaneseVoiceManager.formatForClearPronunciation(letter.hiragana)
+                    speakInternal(formatted, speechRate)
+                    delay(400L) // Comfortable interval between row letters for learner comprehension
+                }
+            } finally {
+                _activeSpeakingId.value = null
+                _isSpeaking.value = false
+                TtsAudioHelper.abandonSpeechAudioFocus(appContext)
             }
-            _activeSpeakingId.value = null
-            _isSpeaking.value = false
         }
     }
 
@@ -245,17 +277,22 @@ class KanaAudioPlayer(
     }
 
     fun stop() {
-        stopSequence()
+        stopJobs()
         runCatching { tts?.stop() }
-        pending.clear()
+        val keys = pending.keys.toList()
+        for (key in keys) {
+            pending.remove(key)?.invoke(false)
+        }
         TtsAudioHelper.abandonSpeechAudioFocus(appContext)
         _isSpeaking.value = false
         _activeSpeakingId.value = null
     }
 
-    private fun stopSequence() {
+    private fun stopJobs() {
         sequenceJob?.cancel()
         sequenceJob = null
+        singleJob?.cancel()
+        singleJob = null
     }
 
     fun shutdown() {

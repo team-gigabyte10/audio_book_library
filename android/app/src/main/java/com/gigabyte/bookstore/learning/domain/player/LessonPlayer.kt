@@ -83,21 +83,26 @@ class LessonPlayer(
         lang: SpeechLang,
         rate: Float = 0.8f,
         itemId: String? = null,
-        preferMale: Boolean = false
+        preferMale: Boolean = false,
+        onFinished: () -> Unit = {}
     ) {
         pause()
         onceJob = scope.launch {
-            engine.speakStep(
-                PlaybackStep.Speak(
-                    text = text,
-                    lang = lang,
-                    rate = rate,
-                    itemIndex = 0,
-                    phase = PlaybackStep.Phase.LADDER,
-                    itemId = itemId,
-                    preferMale = preferMale
+            try {
+                engine.speakStep(
+                    PlaybackStep.Speak(
+                        text = text,
+                        lang = lang,
+                        rate = rate,
+                        itemIndex = 0,
+                        phase = PlaybackStep.Phase.LADDER,
+                        itemId = itemId,
+                        preferMale = preferMale
+                    )
                 )
-            )
+            } finally {
+                onFinished()
+            }
         }
     }
 

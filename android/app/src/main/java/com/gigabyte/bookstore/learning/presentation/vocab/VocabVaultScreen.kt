@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gigabyte.bookstore.learning.presentation.lesson.NastaliqFontFamily
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
 @Composable
 fun VocabVaultScreen(
@@ -69,8 +70,12 @@ fun VocabVaultScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
-    val accentColor = Color(uiState.config.accentColorHex)
+    val accentColor = Color(uiState.config.accentColorHex).adaptiveAccent()
     val isUrdu = uiState.config.langCode.lowercase() == "ur"
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.stopAudio()
+    }
 
     Scaffold(
         topBar = {

@@ -149,9 +149,14 @@ class QuizViewModel(application: Application, val lessonId: String) : AndroidVie
         if (_uiState.value.current is QuizQuestion.ListenPickBangla) playPrompt()
     }
 
-    override fun onCleared() {
+    fun stopAudio() {
         speakJob?.cancel()
+        speakJob = null
         engine.stop()
+    }
+
+    override fun onCleared() {
+        stopAudio()
         super.onCleared()
     }
 }

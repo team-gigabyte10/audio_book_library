@@ -117,19 +117,23 @@ class NumbersChartViewModel(
 
         _isAutoPlaying.value = true
         autoPlayJob = viewModelScope.launch {
-            for (num in numbersToPlay) {
-                if (!_isAutoPlaying.value) break
-                audioPlayer.speakText(
-                    text = num.ttsText,
-                    letterId = num.number.toString(),
-                    lang = config.speechLang,
-                    speechRate = _speechRate.value
-                )
-                // Short pause between numbers
-                val pauseMs = if (_speechRate.value <= 0.75f) 650L else 450L
-                delay(pauseMs)
+            try {
+                for (num in numbersToPlay) {
+                    if (!_isAutoPlaying.value) break
+                    audioPlayer.speakTextAndAwait(
+                        text = num.ttsText,
+                        letterId = num.number.toString(),
+                        lang = config.speechLang,
+                        speechRate = _speechRate.value
+                    )
+                    // Comfortable pause AFTER the full utterance completes
+                    val pauseMs = if (_speechRate.value <= 0.75f) 550L else 380L
+                    delay(pauseMs)
+                }
+            } finally {
+                _isAutoPlaying.value = false
+                audioPlayer.stop()
             }
-            _isAutoPlaying.value = false
         }
     }
 
@@ -137,6 +141,7 @@ class NumbersChartViewModel(
         autoPlayJob?.cancel()
         autoPlayJob = null
         _isAutoPlaying.value = false
+        audioPlayer.stop()
     }
 
     fun stopAudio() {

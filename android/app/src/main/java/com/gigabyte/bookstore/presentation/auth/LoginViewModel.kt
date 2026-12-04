@@ -19,8 +19,9 @@ sealed class LoginUiState {
 }
 
 class LoginViewModel(application: Application) : AndroidViewModel(application) {
-    private val appPreferences = (application as BanglaAudiobookApp).appPreferences
-    private val userRepository = UserRepository(application, appPreferences)
+    private val app = application as BanglaAudiobookApp
+    private val appPreferences = app.appPreferences
+    private val userRepository = app.userRepository
 
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()

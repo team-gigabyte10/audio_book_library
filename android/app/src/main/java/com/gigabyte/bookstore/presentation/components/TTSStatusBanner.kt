@@ -91,21 +91,21 @@ fun TTSStatusBanner(
                 Row(
                     modifier = modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF004D40).copy(alpha = 0.12f))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = Color(0xFF00796B),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "বাংলা TTS প্রস্তুত",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = Color(0xFF004D40),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             fontWeight = FontWeight.SemiBold
                         )
                     )

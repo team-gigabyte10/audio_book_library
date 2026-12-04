@@ -22,8 +22,9 @@ sealed class ReferralUiState {
 }
 
 class ReferralViewModel(application: Application) : AndroidViewModel(application) {
-    private val appPreferences = (application as BanglaAudiobookApp).appPreferences
-    private val userRepository = UserRepository(application, appPreferences)
+    private val app = application as BanglaAudiobookApp
+    private val appPreferences = app.appPreferences
+    private val userRepository = app.userRepository
 
     private val _uiState = MutableStateFlow<ReferralUiState>(ReferralUiState.Loading)
     val uiState: StateFlow<ReferralUiState> = _uiState.asStateFlow()
@@ -47,7 +48,7 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             _uiState.value = ReferralUiState.Loading
-            userRepository.refreshUserProfile()
+            // getReferralStats already reads users/{email} and updates balance/status in AppPreferences
             val statsResult = userRepository.getReferralStats(userEmail)
             val withdrawalsResult = userRepository.getMyWithdrawalRequests()
 
@@ -96,7 +97,6 @@ class ReferralViewModel(application: Application) : AndroidViewModel(application
             result.fold(
                 onSuccess = {
                     _actionMessage.value = "উত্তোলন অনুরোধ সফল হয়েছে! দ্রুতই আপনার একাউন্টে টাকা পাঠানো হবে।"
-                    userRepository.refreshUserProfile()
                     loadData()
                 },
                 onFailure = { error ->

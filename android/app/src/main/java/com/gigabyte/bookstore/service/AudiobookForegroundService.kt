@@ -75,7 +75,13 @@ class AudiobookForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_UPDATE, null -> {
-                // Just update notification
+                // If OS restarted the service with null intent and no active book, exit silently without ghost notification
+                if (intent == null && player?.playbackState?.value?.bookId.isNullOrBlank()) {
+                    releaseWakeLock()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
             }
         }
 
@@ -108,7 +114,7 @@ class AudiobookForegroundService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        return if (isPlaying) START_STICKY else START_NOT_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -129,12 +135,16 @@ class AudiobookForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun buildServiceActionPendingIntent(requestCode: Int, action: String): PendingIntent {
+    private fun buildServiceActionPendingIntent(
+        requestCode: Int,
+        action: String,
+        useForegroundService: Boolean = true
+    ): PendingIntent {
         val intent = Intent(this, AudiobookForegroundService::class.java).apply {
             this.action = action
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        return if (useForegroundService && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PendingIntent.getForegroundService(this, requestCode, intent, flags)
         } else {
             PendingIntent.getService(this, requestCode, intent, flags)
@@ -144,6 +154,7 @@ class AudiobookForegroundService : Service() {
     private fun buildNotification(title: String, chapter: String, isPlaying: Boolean): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_PLAYER, true)
         }
         val openAppPendingIntent = PendingIntent.getActivity(
             this, 0, openAppIntent,
@@ -153,7 +164,8 @@ class AudiobookForegroundService : Service() {
         val prevPendingIntent = buildServiceActionPendingIntent(1, ACTION_PREVIOUS)
         val playPausePendingIntent = buildServiceActionPendingIntent(2, ACTION_PLAY_PAUSE)
         val nextPendingIntent = buildServiceActionPendingIntent(3, ACTION_NEXT)
-        val stopPendingIntent = buildServiceActionPendingIntent(4, ACTION_STOP)
+        // ACTION_STOP stops without calling startForeground(), so use getService() to avoid ForegroundServiceDidNotStartInTimeException
+        val stopPendingIntent = buildServiceActionPendingIntent(4, ACTION_STOP, useForegroundService = false)
 
         val playPauseIcon = if (isPlaying) {
             android.R.drawable.ic_media_pause
@@ -203,5 +215,6 @@ class AudiobookForegroundService : Service() {
         const val ACTION_NEXT = "com.gigabyte.bookstore.ACTION_NEXT"
         const val ACTION_STOP = "com.gigabyte.bookstore.ACTION_STOP"
         const val ACTION_UPDATE = "com.gigabyte.bookstore.ACTION_UPDATE"
+        const val EXTRA_OPEN_PLAYER = "com.gigabyte.bookstore.EXTRA_OPEN_PLAYER"
     }
 }

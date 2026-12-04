@@ -117,18 +117,22 @@ class CalendarChartViewModel(
 
         _isAutoPlaying.value = true
         autoPlayJob = viewModelScope.launch {
-            for (item in itemsToPlay) {
-                if (!_isAutoPlaying.value) break
-                audioPlayer.speakText(
-                    text = item.ttsText,
-                    letterId = item.id,
-                    lang = config.speechLang,
-                    speechRate = _speechRate.value
-                )
-                val pauseMs = if (_speechRate.value <= 0.75f) 900L else 650L
-                delay(pauseMs)
+            try {
+                for (item in itemsToPlay) {
+                    if (!_isAutoPlaying.value) break
+                    audioPlayer.speakTextAndAwait(
+                        text = item.ttsText,
+                        letterId = item.id,
+                        lang = config.speechLang,
+                        speechRate = _speechRate.value
+                    )
+                    val pauseMs = if (_speechRate.value <= 0.75f) 600L else 420L
+                    delay(pauseMs)
+                }
+            } finally {
+                _isAutoPlaying.value = false
+                audioPlayer.stop()
             }
-            _isAutoPlaying.value = false
         }
     }
 
@@ -136,6 +140,7 @@ class CalendarChartViewModel(
         autoPlayJob?.cancel()
         autoPlayJob = null
         _isAutoPlaying.value = false
+        audioPlayer.stop()
     }
 
     fun stopAudio() {

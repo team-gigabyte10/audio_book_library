@@ -51,6 +51,7 @@ class MultiLangAudioPlayer(
     private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private val counter = AtomicLong()
     private var sequenceJob: Job? = null
+    private var singleJob: Job? = null
 
     @Volatile
     private var tts: TextToSpeech? = null
@@ -128,9 +129,10 @@ class MultiLangAudioPlayer(
         if (utteranceId != null) {
             pending.remove(utteranceId)?.invoke(ok)
         }
-        if (pending.isEmpty() && sequenceJob?.isActive != true) {
+        if (pending.isEmpty() && sequenceJob?.isActive != true && singleJob?.isActive != true) {
             _isSpeaking.value = false
             _activeSpeakingId.value = null
+            TtsAudioHelper.abandonSpeechAudioFocus(appContext)
         }
     }
 
@@ -191,37 +193,91 @@ class MultiLangAudioPlayer(
         else -> rawText
     }
 
+    private fun pauseAudiobookIfPlaying() {
+        val audiobookPlayer = (appContext as? BanglaAudiobookApp)?.player
+        if (audiobookPlayer?.playbackState?.value?.isPlaying == true) {
+            audiobookPlayer.pause()
+        }
+    }
+
     fun speakLetter(letter: AlphabetLetter, lang: SpeechLang, speechRate: Float = 1.0f) {
-        stopSequence()
-        scope.launch {
+        stopJobs()
+        pauseAudiobookIfPlaying()
+        singleJob = scope.launch {
             _activeSpeakingId.value = letter.id
-            speakInternal(formatForLanguage(letter.ttsText, lang, isQuran = letter.id.startsWith("qr")), lang, speechRate)
-            _activeSpeakingId.value = null
-            _isSpeaking.value = false
+            try {
+                speakInternal(formatForLanguage(letter.ttsText, lang, isQuran = letter.id.startsWith("qr")), lang, speechRate)
+            } finally {
+                if (_activeSpeakingId.value == letter.id) {
+                    _activeSpeakingId.value = null
+                }
+                if (sequenceJob?.isActive != true) {
+                    _isSpeaking.value = false
+                    TtsAudioHelper.abandonSpeechAudioFocus(appContext)
+                }
+            }
         }
     }
 
     fun speakText(text: String, letterId: String? = null, lang: SpeechLang, speechRate: Float = 1.0f) {
-        stopSequence()
-        scope.launch {
+        stopJobs()
+        pauseAudiobookIfPlaying()
+        singleJob = scope.launch {
             if (letterId != null) _activeSpeakingId.value = letterId
-            speakInternal(formatForLanguage(text, lang), lang, speechRate)
-            if (letterId != null) _activeSpeakingId.value = null
-            _isSpeaking.value = false
+            try {
+                speakInternal(formatForLanguage(text, lang), lang, speechRate)
+            } finally {
+                if (letterId != null && _activeSpeakingId.value == letterId) {
+                    _activeSpeakingId.value = null
+                }
+                if (sequenceJob?.isActive != true) {
+                    _isSpeaking.value = false
+                    TtsAudioHelper.abandonSpeechAudioFocus(appContext)
+                }
+            }
+        }
+    }
+
+    /** Suspends until the utterance finishes (used by Numbers/Calendar auto-play so words never cut off mid-syllable). */
+    suspend fun speakTextAndAwait(
+        text: String,
+        letterId: String? = null,
+        lang: SpeechLang,
+        speechRate: Float = 1.0f,
+        isQuran: Boolean = false
+    ) {
+        pauseAudiobookIfPlaying()
+        if (letterId != null) _activeSpeakingId.value = letterId
+        _isSpeaking.value = true
+        try {
+            speakInternal(formatForLanguage(text, lang, isQuran = isQuran), lang, speechRate)
+        } finally {
+            if (letterId != null && _activeSpeakingId.value == letterId) {
+                _activeSpeakingId.value = null
+            }
         }
     }
 
     fun playRowSequence(letters: List<AlphabetLetter>, lang: SpeechLang, speechRate: Float = 1.0f) {
-        stopSequence()
+        stopJobs()
+        pauseAudiobookIfPlaying()
         sequenceJob = scope.launch {
             _isSpeaking.value = true
-            for (letter in letters) {
-                _activeSpeakingId.value = letter.id
-                speakInternal(formatForLanguage(letter.ttsText, lang), lang, speechRate)
-                delay(400L) // pause between row letters for comprehension
+            try {
+                for (letter in letters) {
+                    _activeSpeakingId.value = letter.id
+                    speakInternal(
+                        formatForLanguage(letter.ttsText, lang, isQuran = letter.id.startsWith("qr")),
+                        lang,
+                        speechRate
+                    )
+                    delay(400L) // pause between row letters for comprehension
+                }
+            } finally {
+                _activeSpeakingId.value = null
+                _isSpeaking.value = false
+                TtsAudioHelper.abandonSpeechAudioFocus(appContext)
             }
-            _activeSpeakingId.value = null
-            _isSpeaking.value = false
         }
     }
 
@@ -275,17 +331,23 @@ class MultiLangAudioPlayer(
     }
 
     fun stop() {
-        stopSequence()
+        stopJobs()
         runCatching { tts?.stop() }
-        pending.clear()
+        // Resume any awaiting continuations cleanly before clearing so callers never hang
+        val keys = pending.keys.toList()
+        for (key in keys) {
+            pending.remove(key)?.invoke(false)
+        }
         TtsAudioHelper.abandonSpeechAudioFocus(appContext)
         _isSpeaking.value = false
         _activeSpeakingId.value = null
     }
 
-    private fun stopSequence() {
+    private fun stopJobs() {
         sequenceJob?.cancel()
         sequenceJob = null
+        singleJob?.cancel()
+        singleJob = null
     }
 
     fun shutdown() {

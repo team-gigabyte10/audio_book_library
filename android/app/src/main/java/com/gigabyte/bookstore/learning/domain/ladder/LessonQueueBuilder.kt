@@ -56,8 +56,8 @@ object LessonQueueBuilder {
         val targetLang = SpeechLang.BD
         val bn = item.bn?.takeIf { settings.bnAudio && it.isNotBlank() }
 
-        // 1. Initially play Standard Bangla Normal Accent
-        if (bn != null) {
+        // 1. Initially play Standard Bangla Normal Accent once at the start of the concept group
+        if (isGroupStart && bn != null) {
             steps += PlaybackStep.Speak(formatBnForSpeech(bn), SpeechLang.BN, 1.0f, itemIndex, Phase.LADDER)
             steps += PlaybackStep.Pause(350L, itemIndex)
         }

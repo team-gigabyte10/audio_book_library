@@ -108,6 +108,8 @@ import com.gigabyte.bookstore.learning.domain.model.Token
 import com.gigabyte.bookstore.learning.domain.util.PinyinToneConverter
 import com.gigabyte.bookstore.presentation.components.AppBackground
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.LocalIsDarkTheme
+import com.gigabyte.bookstore.ui.theme.adaptiveForDark
 
 private fun getReadingLabel(itemId: String): String = when {
     itemId.startsWith("zh-") -> "🇨🇳 পিনয়িন: "
@@ -1090,12 +1092,15 @@ private fun ItemCard(
                 Spacer(Modifier.height(10.dp))
 
                 // 2. After that, regional sound & dialect sentence
+                val isDarkRegional = LocalIsDarkTheme.current
+                val regionalAccent = Color(0xFF006A4E).adaptiveForDark(isDarkRegional)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (speakingTarget) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color(0xFFE0F2F1).copy(alpha = 0.45f),
+                    color = if (speakingTarget) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    else if (isDarkRegional) Color(0xFF14352E) else Color(0xFFE0F2F1).copy(alpha = 0.55f),
                     border = BorderStroke(
                         width = if (speakingTarget) 1.5.dp else 1.dp,
-                        color = if (speakingTarget) MaterialTheme.colorScheme.primary else Color(0xFF006A4E).copy(alpha = 0.4f)
+                        color = if (speakingTarget) MaterialTheme.colorScheme.primary else regionalAccent.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1127,7 +1132,7 @@ private fun ItemCard(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                     contentDescription = "আঞ্চলিক সাউন্ড শুনুন",
-                                    tint = Color(0xFF006A4E),
+                                    tint = regionalAccent,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -1137,17 +1142,22 @@ private fun ItemCard(
                             fontSize = 24.sp,
                             lineHeight = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF004D40),
+                            color = if (isDarkRegional) Color(0xFFB2DFDB) else Color(0xFF004D40),
                             modifier = Modifier.clickable(onClick = onSpeakTarget)
                         )
                     }
                 }
             } else {
                 if (item.id.startsWith("jp-") && (item.target == "俺" || item.target == "僕" || item.target == "あたし")) {
+                    val isDarkJp = LocalIsDarkTheme.current
                     val isAtashi = item.target == "あたし"
-                    val bg = if (isAtashi) Color(0xFFFCE4EC) else Color(0xFFE3F2FD)
+                    val bg = if (isDarkJp) {
+                        if (isAtashi) Color(0xFF3E1928) else Color(0xFF152942)
+                    } else {
+                        if (isAtashi) Color(0xFFFCE4EC) else Color(0xFFE3F2FD)
+                    }
                     val border = if (isAtashi) Color(0xFFF48FB1) else Color(0xFF90CAF9)
-                    val col = if (isAtashi) Color(0xFFC2185B) else Color(0xFF1565C0)
+                    val col = (if (isAtashi) Color(0xFFC2185B) else Color(0xFF1565C0)).adaptiveForDark(isDarkJp)
                     val label = if (isAtashi) "👩 স্ত্রীবাচক কথ্য রূপ" else "👨 পুরুষবাচক কথ্য রূপ"
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -1474,10 +1484,15 @@ private fun ItemCard(
 
             if (revealTarget && !item.exampleTarget.isNullOrBlank()) {
                 if (isUrduItem(item.id) || item.id.startsWith("hi-")) {
+                    val isDarkAlt = LocalIsDarkTheme.current
                     val isAltFemale = !isFemaleSpeaker
-                    val cardBg = if (isAltFemale) Color(0xFFFCE4EC).copy(alpha = 0.5f) else Color(0xFFE3F2FD).copy(alpha = 0.5f)
+                    val cardBg = if (isDarkAlt) {
+                        if (isAltFemale) Color(0xFF3E1928).copy(alpha = 0.7f) else Color(0xFF152942).copy(alpha = 0.7f)
+                    } else {
+                        if (isAltFemale) Color(0xFFFCE4EC).copy(alpha = 0.5f) else Color(0xFFE3F2FD).copy(alpha = 0.5f)
+                    }
                     val borderColor = if (isAltFemale) Color(0xFFF48FB1) else Color(0xFF90CAF9)
-                    val headerColor = if (isAltFemale) Color(0xFFC2185B) else Color(0xFF1565C0)
+                    val headerColor = (if (isAltFemale) Color(0xFFC2185B) else Color(0xFF1565C0)).adaptiveForDark(isDarkAlt)
                     val headerText = if (isAltFemale) "👩 নারী রূপ (বক্তা বা শ্রোতা নারী হলে)" else "👨 পুরুষ রূপ (বক্তা বা শ্রোতা পুরুষ হলে)"
 
                     Surface(
@@ -1552,10 +1567,15 @@ private fun RegionalComparisonCard(
     activeItemIndex: Int,
     onSelectRegion: (Int, LessonItem) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val regAccent = Color(0xFF006A4E).adaptiveForDark(isDark)
+    val badgeBg = if (isDark) Color(0xFF14352E) else Color(0xFFE0F2F1)
+    val activeRowBg = if (isDark) Color(0xFF14352E) else Color(0xFFE0F2F1)
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, Color(0xFF006A4E).copy(alpha = 0.28f))
+        border = BorderStroke(1.dp, regAccent.copy(alpha = 0.35f))
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -1567,17 +1587,17 @@ private fun RegionalComparisonCard(
                     "🗺️ একই বাক্য সকল অঞ্চলে পাশাপাশি",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF006A4E)
+                    color = regAccent
                 )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFE0F2F1)
+                    color = badgeBg
                 ) {
                     Text(
                         "${group.size}টি অঞ্চল",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF006A4E),
+                        color = regAccent,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -1595,10 +1615,10 @@ private fun RegionalComparisonCard(
                 val regionItem = entry.value
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isActive) Color(0xFFE0F2F1) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    color = if (isActive) activeRowBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     border = BorderStroke(
                         width = if (isActive) 1.5.dp else 1.dp,
-                        color = if (isActive) Color(0xFF006A4E) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        color = if (isActive) regAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1613,7 +1633,7 @@ private fun RegionalComparisonCard(
                                 text = regionItem.speaker ?: "",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isActive) Color(0xFF006A4E) else MaterialTheme.colorScheme.secondary
+                                color = if (isActive) regAccent else MaterialTheme.colorScheme.secondary
                             )
                             Text(
                                 text = regionItem.target,
@@ -1625,7 +1645,7 @@ private fun RegionalComparisonCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = "শুনুন",
-                            tint = if (isActive) Color(0xFF006A4E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isActive) regAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -2146,12 +2166,13 @@ private fun SpeakingPromptBanner(isPlaying: Boolean) {
 
             Spacer(Modifier.width(12.dp))
 
+            val isDarkPrompt = LocalIsDarkTheme.current
             Column {
                 Text(
                     text = if (isPlaying) "আমার সাথে জোরে জোরে বলতে থাকুন" else "অডিও শুনুন ও সাথে সাথে জোরে বলুন",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isPlaying) Color(0xFF00796B) else MaterialTheme.colorScheme.onSurface
+                    color = if (isPlaying) Color(0xFF00796B).adaptiveForDark(isDarkPrompt) else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = if (isPlaying) "ভয়েস শোনার সাথে সাথে মুখ দিয়ে উচ্চারণ করুন" else "প্লে বাটনে চাপ দিয়ে জোরে জোরে প্র্যাকটিস শুরু করুন",
@@ -2218,10 +2239,14 @@ private fun SpeedDrillChallengeCard(
         isFailed = false
     }
 
+    val isDarkDrill = LocalIsDarkTheme.current
+    val drillTeal = Color(0xFF00796B).adaptiveForDark(isDarkDrill)
+    val drillRed = Color(0xFFC62828).adaptiveForDark(isDarkDrill)
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.5.dp, Color(0xFF00796B).copy(alpha = 0.5f)),
+        border = BorderStroke(1.5.dp, drillTeal.copy(alpha = 0.5f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -2254,19 +2279,19 @@ private fun SpeedDrillChallengeCard(
                         text = "১০ বার জোরে বলুন",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF00796B)
+                        color = drillTeal
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF00796B).copy(alpha = 0.12f)
+                    color = drillTeal.copy(alpha = 0.14f)
                 ) {
                     Text(
                         text = "সময়: ${totalSeconds}s",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF00796B),
+                        color = drillTeal,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -2287,15 +2312,24 @@ private fun SpeedDrillChallengeCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = item.target,
-                            fontSize = 24.sp,
-                            lineHeight = if (isUrduItem(item.id)) 44.sp else if (isQuranItem(item.id)) 42.sp else 32.sp,
-                            fontFamily = if (isUrduItem(item.id)) NastaliqFontFamily else null,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (isQuranItem(item.id)) {
+                            Text(
+                                text = item.target,
+                                style = quranTextStyle(26.sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Text(
+                                text = item.target,
+                                fontSize = 24.sp,
+                                lineHeight = if (isUrduItem(item.id)) 44.sp else 32.sp,
+                                fontFamily = if (isUrduItem(item.id)) NastaliqFontFamily else null,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         IconButton(
                             onClick = onSpeakTarget,
                             modifier = Modifier.size(38.dp)
@@ -2303,12 +2337,12 @@ private fun SpeedDrillChallengeCard(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = "শুনুন",
-                                tint = Color(0xFF00796B)
+                                tint = drillTeal
                             )
                         }
                     }
 
-                    if (!item.bnPron.isNullOrBlank()) {
+                    if (!item.bnPron.isNullOrBlank() && !(isQuranItem(item.id) && isPlaceholderQuranPronunciation(item.bnPron))) {
                         Spacer(Modifier.height(8.dp))
                         val rawPron = item.bnPron
                         val hasReading = rawPron.contains(" · ")
@@ -2369,11 +2403,11 @@ private fun SpeedDrillChallengeCard(
                             Spacer(Modifier.height(4.dp))
                         }
 
-                        if (pronPart.isNotBlank()) {
+                        if (pronPart.isNotBlank() && !(isQuranItem(item.id) && isPlaceholderQuranPronunciation(pronPart))) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFC62828).copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, Color(0xFFC62828).copy(alpha = 0.25f)),
+                                color = drillRed.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, drillRed.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -2389,13 +2423,13 @@ private fun SpeedDrillChallengeCard(
                                             text = "🗣️ উচ্চারণ: ",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFC62828)
+                                            color = drillRed
                                         )
                                         Text(
                                             text = pronPart,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFFC62828)
+                                            color = drillRed
                                         )
                                     }
                                     IconButton(
@@ -2405,7 +2439,7 @@ private fun SpeedDrillChallengeCard(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                             contentDescription = "উচ্চারণ শুনুন",
-                                            tint = Color(0xFFC62828),
+                                            tint = drillRed,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -2418,8 +2452,8 @@ private fun SpeedDrillChallengeCard(
                         Spacer(Modifier.height(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF00796B).copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, Color(0xFF00796B).copy(alpha = 0.25f)),
+                            color = drillTeal.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, drillTeal.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -2432,14 +2466,14 @@ private fun SpeedDrillChallengeCard(
                                         text = "📖 বাংলা অর্থ:",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00796B)
+                                        color = drillTeal
                                     )
                                     Text(
                                         text = item.bn,
                                         fontSize = 17.sp,
                                         lineHeight = 24.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFF00796B)
+                                        color = if (isDarkDrill) MaterialTheme.colorScheme.onSurface else drillTeal
                                     )
                                 }
                                 IconButton(
@@ -2449,7 +2483,7 @@ private fun SpeedDrillChallengeCard(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = "বাংলা অর্থ শুনুন",
-                                        tint = Color(0xFF00796B),
+                                        tint = drillTeal,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -2482,13 +2516,13 @@ private fun SpeedDrillChallengeCard(
                     text = if (isCompleted) "✓ সম্পন্ন!" else if (isFailed) "সময় শেষ" else if (isRunning) "বাকি: ${remainingSeconds} সেকেন্ড" else "সময়সীমা: ${totalSeconds} সেকেন্ড",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isCompleted) Color(0xFF10B981) else if (remainingSeconds <= 5 && isRunning) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
+                    color = if (isCompleted) Color(0xFF10B981) else if (remainingSeconds <= 5 && isRunning) drillRed else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "পুনরাবৃত্তি: ${repCount} / 10 বার",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF00796B)
+                    color = drillTeal
                 )
             }
 
@@ -2692,7 +2726,7 @@ private fun SixWayPracticeAlertCard(isGoodAt: Boolean, targetSentence: String) {
         label = "border_alpha"
     )
 
-    val redAlertColor = Color(0xFFDC2626) // Deep vibrant red
+    val redAlertColor = Color(0xFFDC2626).adaptiveForDark(LocalIsDarkTheme.current) // High-contrast red in both Light & Dark
     val patterns = remember(targetSentence, isGoodAt) {
         buildSixWayPatterns(target = targetSentence, isGoodAt = isGoodAt)
     }
@@ -2900,7 +2934,7 @@ private fun JapaneseSixWayPracticeAlertCard(
         label = "jp_border_alpha"
     )
 
-    val redAlertColor = Color(0xFFC62828) // Japanese Hinomaru Crimson
+    val redAlertColor = Color(0xFFC62828).adaptiveForDark(LocalIsDarkTheme.current) // High-contrast crimson in both Light & Dark
     val patterns = remember(targetSentence) {
         buildJapaneseSixWayPatterns(target = targetSentence)
     }

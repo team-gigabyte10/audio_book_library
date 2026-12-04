@@ -120,16 +120,6 @@ fun PlayerScreen(
 
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var isSwitchingToReader by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            if (!isSwitchingToReader) {
-                viewModel.closePlayer()
-            }
-        }
-    }
-
 
     Scaffold(
         topBar = {
@@ -155,10 +145,7 @@ fun PlayerScreen(
                 },
                 navigationIcon = {
                     IconButton(
-                        onClick = {
-                            viewModel.closePlayer()
-                            onBackClick()
-                        },
+                        onClick = onBackClick,
                         modifier = Modifier.testTag("player_back_button")
                     ) {
                         Icon(
@@ -196,7 +183,6 @@ fun PlayerScreen(
                     // Open Reader Screen
                     IconButton(
                         onClick = {
-                            isSwitchingToReader = true
                             onOpenReader(playbackState.bookId, playbackState.chapterIndex)
                         },
                         modifier = Modifier.testTag("player_open_reader_button")
@@ -328,10 +314,10 @@ fun PlayerScreen(
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (!playbackState.author.isNullOrBlank()) {
+            playbackState.author?.takeIf { it.isNotBlank() }?.let { authorName ->
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = playbackState.author!!,
+                    text = authorName,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     ),

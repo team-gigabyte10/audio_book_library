@@ -422,7 +422,10 @@ fun CommunicationSkillScreen(
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                context.startActivity(Intent.createChooser(intent, "শেয়ার করুন"))
+                com.gigabyte.bookstore.data.ads.AdConfig.suppressNextAppOpenAd()
+                runCatching {
+                    context.startActivity(Intent.createChooser(intent, "শেয়ার করুন"))
+                }
             },
             onCopy = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -854,7 +857,9 @@ private fun CommunicationSkillDetailSheet(
                                     text = "🎯 আজকের বাস্তব প্রয়োগ (Action Challenge)",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF047857)
+                                    color = com.gigabyte.bookstore.ui.theme.LocalIsDarkTheme.current.let { isDark ->
+                                        if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
+                                    }
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))

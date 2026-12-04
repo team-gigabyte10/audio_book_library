@@ -213,6 +213,13 @@ class LiveTranslatorViewModel(
         speechRecognizer.stopListening()
     }
 
+    fun stopSpeaking() {
+        speakJob?.cancel()
+        speakJob = null
+        _uiState.update { it.copy(isSpeaking = false) }
+        engine.stop()
+    }
+
     fun clearSpeechError() = speechRecognizer.resetError()
 
     fun dismissUnlockDialog() {

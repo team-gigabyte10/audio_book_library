@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.gigabyte.bookstore.learning.domain.model.LessonItem
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -120,11 +121,16 @@ fun PairPracticeVoiceCard(
         )
     }
 
+    var pendingStartAfterPermission by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
-        if (!granted) {
+        if (granted) {
+            pendingStartAfterPermission = true
+        } else {
+            pendingStartAfterPermission = false
             Toast.makeText(context, "ভয়েস দিয়ে উত্তর চেক করার জন্য মাইক্রোফোন পারমিশন প্রয়োজন", Toast.LENGTH_SHORT).show()
         }
     }
@@ -132,8 +138,8 @@ fun PairPracticeVoiceCard(
     val yesAnswer = item.exampleTarget.orEmpty()
     val noAnswer = item.exampleBn.orEmpty()
 
-    // Dispose recognizer on exit
-    DisposableEffect(Unit) {
+    // Dispose recognizer on item change or exit so stale results never overwrite next item
+    DisposableEffect(item.id) {
         onDispose {
             try {
                 speechRecognizer?.destroy()
@@ -231,6 +237,14 @@ fun PairPracticeVoiceCard(
             speechRecognizer?.stopListening()
         } catch (_: Exception) {}
         state = VoiceRecognitionState.Idle
+    }
+
+    // Auto-start listening immediately after user grants microphone permission (no double-tap needed)
+    LaunchedEffect(pendingStartAfterPermission) {
+        if (pendingStartAfterPermission && hasPermission) {
+            pendingStartAfterPermission = false
+            startListening()
+        }
     }
 
     Card(
@@ -353,7 +367,7 @@ fun PairPracticeVoiceCard(
             AnswerChoiceCard(
                 label = "Yes উত্তর (ইতিবাচক)",
                 text = yesAnswer,
-                badgeColor = Color(0xFF00796B),
+                badgeColor = Color(0xFF00796B).adaptiveAccent(),
                 onSpeak = onSpeakYes
             )
 
@@ -361,7 +375,7 @@ fun PairPracticeVoiceCard(
             AnswerChoiceCard(
                 label = "No উত্তর (নেতিবাচক)",
                 text = noAnswer,
-                badgeColor = Color(0xFFD97706),
+                badgeColor = Color(0xFFD97706).adaptiveAccent(),
                 onSpeak = onSpeakNo
             )
 
@@ -603,7 +617,7 @@ private fun VoiceRecognitionControls(
             is VoiceRecognitionState.Success -> {
                 val eval = state.evaluation
                 val isPassed = eval.isPassed
-                val accentColor = if (isPassed) Color(0xFF00796B) else Color(0xFFE11D48)
+                val accentColor = (if (isPassed) Color(0xFF00796B) else Color(0xFFE11D48)).adaptiveAccent()
 
                 Surface(
                     color = accentColor.copy(alpha = 0.08f),

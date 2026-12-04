@@ -20,7 +20,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val app = application as BanglaAudiobookApp
     private val preferences: AppPreferences = app.preferences
     private val syncManager = app.syncManager
-    private val homeRepository = HomeRepository()
+    private val homeRepository = app.homeRepository
     val ttsManager: BanglaTTSManager = app.ttsManager
 
     private val _offlineStorageStats = MutableStateFlow(OfflineStorageStats())

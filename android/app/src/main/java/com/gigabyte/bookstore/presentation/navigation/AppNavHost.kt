@@ -75,10 +75,10 @@ import com.gigabyte.bookstore.presentation.communication.CommunicationSkillScree
 import com.gigabyte.bookstore.presentation.communication.CommunicationSkillViewModel
 
 @Composable
-
 fun AppNavHost(
     modifier: Modifier = Modifier,
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    openPlayerTrigger: Long = 0L
 ) {
     val application = LocalContext.current.applicationContext as Application
     val lastBackPopMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
@@ -88,6 +88,25 @@ fun AppNavHost(
         if (now - prev >= 350L && navController.previousBackStackEntry != null) {
             if (lastBackPopMs.compareAndSet(prev, now)) {
                 navController.popBackStack()
+            }
+        }
+    }
+
+    // Open PlayerScreen directly when user taps the active lock-screen / shade notification
+    androidx.compose.runtime.LaunchedEffect(openPlayerTrigger) {
+        if (openPlayerTrigger > 0L) {
+            val app = application as? BanglaAudiobookApp
+            val state = app?.player?.playbackState?.value
+            val activeBookId = state?.bookId.orEmpty()
+            val currentRoute = navController.currentBackStackEntry?.destination?.route
+            if (activeBookId.isNotBlank() &&
+                !activeBookId.startsWith("course_") &&
+                currentRoute != Screen.Player.route &&
+                currentRoute != Screen.Sync.route
+            ) {
+                navController.navigate(Screen.Player.createRoute(activeBookId, state?.chapterIndex ?: 0)) {
+                    launchSingleTop = true
+                }
             }
         }
     }

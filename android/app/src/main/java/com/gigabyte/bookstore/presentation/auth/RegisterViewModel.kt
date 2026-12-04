@@ -19,8 +19,9 @@ sealed class RegisterUiState {
 }
 
 class RegisterViewModel(application: Application) : AndroidViewModel(application) {
-    private val appPreferences = (application as BanglaAudiobookApp).appPreferences
-    private val userRepository = UserRepository(application, appPreferences)
+    private val app = application as BanglaAudiobookApp
+    private val appPreferences = app.appPreferences
+    private val userRepository = app.userRepository
 
     private val _uiState = MutableStateFlow<RegisterUiState>(RegisterUiState.Idle)
     val uiState: StateFlow<RegisterUiState> = _uiState.asStateFlow()

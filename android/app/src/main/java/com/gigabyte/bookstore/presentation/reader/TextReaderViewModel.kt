@@ -127,7 +127,7 @@ class TextReaderViewModel(
                     map[idx] = initialChunks
                     chapList.forEachIndexed { cIdx, chapter ->
                         if (cIdx != idx) {
-                            val cleanText = "${chapter.title}。\n\n" + MarkdownCleaner.cleanForTTS(chapter.content)
+                            val cleanText = "${chapter.title}।\n\n" + MarkdownCleaner.cleanForTTS(chapter.content)
                             map[cIdx] = SentenceChunker.splitIntoChunks(cleanText)
                         }
                     }
@@ -237,12 +237,5 @@ class TextReaderViewModel(
         if (current > 14) {
             preferences.setReaderFontSize(current - 2)
         }
-    }
-
-    override fun onCleared() {
-        if (player.playbackState.value.bookId == bookId) {
-            player.stopAndClose()
-        }
-        super.onCleared()
     }
 }

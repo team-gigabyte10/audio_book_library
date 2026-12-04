@@ -12,15 +12,22 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 class HomeRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
+    @Volatile
+    private var cachedNoticeAtMs: Long = 0L
+    private val activeNoticeState = MutableStateFlow<AppNotice?>(null)
+
     companion object {
         private const val TAG = "HomeRepository"
+        private const val NOTICE_CACHE_TTL_MS = 10L * 60L * 1000L // 10 minutes
     }
 
     suspend fun getBanners(): List<HeroBanner> = withContext(Dispatchers.IO) {
@@ -312,24 +319,23 @@ class HomeRepository(
     }
 
     /**
-     * Real-time flow of the latest active notice to display on the home screen.
+     * TTL-cached active notice flow for the home screen (avoids re-attaching a Firestore snapshot
+     * listener on every HomeScreen revisit while still reflecting admin edits immediately).
      */
-    fun getActiveNoticeFlow(): Flow<AppNotice?> = callbackFlow {
-        val listenerRegistration = firestore.collection("notices")
-            .whereEqualTo("isActive", true)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    Log.w(TAG, "Notice listener error: ${error.message}")
-                    trySend(null)
-                    return@addSnapshotListener
-                }
-
-                if (snapshot == null || snapshot.isEmpty) {
-                    trySend(null)
-                    return@addSnapshotListener
-                }
-
-                val notices = snapshot.documents.mapNotNull { doc ->
+    fun getActiveNoticeFlow(): Flow<AppNotice?> = flow {
+        val now = System.currentTimeMillis()
+        if (cachedNoticeAtMs > 0L && (now - cachedNoticeAtMs) < NOTICE_CACHE_TTL_MS) {
+            emit(activeNoticeState.value)
+            return@flow
+        }
+        val fetched = withContext(Dispatchers.IO) {
+            try {
+                val snapshot = firestore.collection("notices")
+                    .whereEqualTo("isActive", true)
+                    .limit(10)
+                    .get()
+                    .await()
+                snapshot.documents.mapNotNull { doc ->
                     AppNotice(
                         id = doc.id,
                         title = doc.getString("title") ?: "",
@@ -341,10 +347,15 @@ class HomeRepository(
                         authorEmail = doc.getString("authorEmail")
                     )
                 }.sortedWith(compareByDescending<AppNotice> { it.priority }.thenByDescending { it.createdAt })
-
-                trySend(notices.firstOrNull())
+                    .firstOrNull()
+            } catch (e: Exception) {
+                Log.w(TAG, "Notice fetch error: ${e.message}")
+                activeNoticeState.value
             }
-        awaitClose { listenerRegistration.remove() }
+        }
+        activeNoticeState.value = fetched
+        cachedNoticeAtMs = System.currentTimeMillis()
+        emit(fetched)
     }
 
     /**
@@ -393,6 +404,7 @@ class HomeRepository(
             )
 
             docRef.set(data).await()
+            cachedNoticeAtMs = 0L
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Error posting notice: ${e.message}", e)
@@ -408,6 +420,7 @@ class HomeRepository(
             firestore.collection("notices").document(id)
                 .update("isActive", isActive)
                 .await()
+            cachedNoticeAtMs = 0L
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Error updating notice status: ${e.message}", e)
@@ -423,6 +436,7 @@ class HomeRepository(
             firestore.collection("notices").document(id)
                 .delete()
                 .await()
+            cachedNoticeAtMs = 0L
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting notice: ${e.message}", e)

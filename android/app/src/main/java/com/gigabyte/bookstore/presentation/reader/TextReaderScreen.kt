@@ -105,7 +105,6 @@ fun TextReaderScreen(
     val isBookPlaying = playbackState.isPlaying && playbackState.bookId == book?.id
 
     var hasRestoredInitialPosition by remember { mutableStateOf(false) }
-    var isSwitchingToPlayer by remember { mutableStateOf(false) }
 
     // Restore saved reading position or navigate to initialChapterIndex once chapters are loaded
     LaunchedEffect(chapters.size, chapterChunksMap.size) {
@@ -142,7 +141,7 @@ fun TextReaderScreen(
         }
     }
 
-    // Save position and stop reading upon leaving the screen (unless explicitly switching to full player)
+    // Save reading scroll position upon leaving the screen (keep active background audio running)
     DisposableEffect(viewModel.bookId) {
         onDispose {
             try {
@@ -153,9 +152,6 @@ fun TextReaderScreen(
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-            }
-            if (!isSwitchingToPlayer) {
-                viewModel.closePlayer()
             }
         }
     }
@@ -224,7 +220,6 @@ fun TextReaderScreen(
                         onClick = {
                             if (isNavigatingBack) return@IconButton
                             isNavigatingBack = true
-                            viewModel.closePlayer()
                             onBackClick()
                         },
                         modifier = Modifier.testTag("reader_back_button")
@@ -280,10 +275,7 @@ fun TextReaderScreen(
 
                     // Open Full Audio Player
                     IconButton(
-                        onClick = {
-                            isSwitchingToPlayer = true
-                            onOpenPlayer()
-                        },
+                        onClick = onOpenPlayer,
                         modifier = Modifier.testTag("reader_open_player_button")
                     ) {
                         Icon(
@@ -303,10 +295,7 @@ fun TextReaderScreen(
             ) {
                 MiniPlayerBar(
                     playbackState = playbackState,
-                    onBarClick = {
-                        isSwitchingToPlayer = true
-                        onOpenPlayer()
-                    },
+                    onBarClick = onOpenPlayer,
                     onPlayPauseClick = { viewModel.player.togglePlayPause() },
                     onNextClick = { viewModel.player.nextChapter() },
                     onCloseClick = { viewModel.closePlayer() }

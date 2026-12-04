@@ -213,14 +213,18 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
         if (isQuran) QURAN_LADDER
         else content.ladder.map { if (it.play == SpeechLang.EN) it.copy(play = targetLang) else it }
 
-    fun speakToken(token: Token) = player.speakOnce(
-        text = token.text,
-        lang = targetLang,
-        rate = if (isQuran) 0.78f else 0.8f,
-        preferMale = isQuran
-    )
+    fun speakToken(token: Token) {
+        if (app.player.playbackState.value.isPlaying) app.player.pause()
+        player.speakOnce(
+            text = token.text,
+            lang = targetLang,
+            rate = if (isQuran) 0.78f else 0.8f,
+            preferMale = isQuran
+        )
+    }
 
     fun speakText(text: String, itemId: String? = null) {
+        if (app.player.playbackState.value.isPlaying) app.player.pause()
         val targetItemId = itemId ?: if (isQuran || isRegionalBangla) {
             _uiState.value.content?.items?.firstOrNull { it.target == text }?.id
         } else null
@@ -230,7 +234,12 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
             lang = targetLang,
             rate = if (isQuran) 0.85f else 1.05f,
             itemId = targetItemId,
-            preferMale = isQuran
+            preferMale = isQuran,
+            onFinished = {
+                if (targetItemId != null && _singleSpeakingItemId.value == targetItemId) {
+                    _singleSpeakingItemId.value = null
+                }
+            }
         )
     }
 
@@ -241,12 +250,14 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
             rawPron.trim()
         }
         if (cleanText.isNotBlank()) {
+            if (app.player.playbackState.value.isPlaying) app.player.pause()
             player.speakOnce(cleanText, SpeechLang.BN, rate = 0.95f, preferMale = isQuran)
         }
     }
 
     fun speakMeaning(meaning: String) {
         if (meaning.isNotBlank()) {
+            if (app.player.playbackState.value.isPlaying) app.player.pause()
             player.speakOnce(
                 text = meaning.trim(),
                 lang = SpeechLang.BN,
@@ -305,7 +316,7 @@ class LessonViewModel(application: Application, private val lessonId: String) : 
                     rate = speakRate,
                     itemIndex = index,
                     phase = PlaybackStep.Phase.LADDER,
-                    itemId = if (isQuran) item.id else null,
+                    itemId = if (isQuran || isRegionalBangla) item.id else null,
                     preferMale = isQuran
                 ),
                 PlaybackStep.Pause(1_000L, index)

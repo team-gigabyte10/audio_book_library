@@ -55,9 +55,10 @@ import com.gigabyte.bookstore.learning.domain.model.LessonUnlock
 import com.gigabyte.bookstore.learning.domain.quiz.QuizQuestion
 import com.gigabyte.bookstore.presentation.components.AppBackground
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
-private val CorrectColor = Color(0xFF2E7D32)
-private val WrongColor = Color(0xFFC62828)
+private val CorrectColor: Color @Composable get() = Color(0xFF2E7D32).adaptiveAccent()
+private val WrongColor: Color @Composable get() = Color(0xFFC62828).adaptiveAccent()
 
 @Composable
 fun QuizScreen(
@@ -67,6 +68,18 @@ fun QuizScreen(
     onOpenNextLesson: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isQuranQuiz = viewModel.lessonId.startsWith("qr-")
+
+    DisposableEffect(isQuranQuiz) {
+        com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = isQuranQuiz
+        onDispose {
+            com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = false
+        }
+    }
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.stopAudio()
+    }
 
     Scaffold(
         topBar = {
@@ -252,13 +265,6 @@ private fun ResultPanel(
         )
         if (state.questions.isNotEmpty()) {
             Text("${state.correctCount} / ${state.questions.size} সঠিক", style = MaterialTheme.typography.bodyMedium)
-        }
-
-        DisposableEffect(isQuran) {
-            com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = isQuran
-            onDispose {
-                com.gigabyte.bookstore.data.ads.AdConfig.isQuranScreenActive = false
-            }
         }
 
         Spacer(Modifier.height(24.dp))

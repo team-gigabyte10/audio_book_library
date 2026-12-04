@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gigabyte.bookstore.presentation.components.ThemedTopAppBar
+import com.gigabyte.bookstore.ui.theme.adaptiveAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +80,7 @@ fun AlphabetChartScreen(
     onBackClick: () -> Unit
 ) {
     val config = viewModel.config
-    val accentColor = remember(config.accentColorHex) { Color(config.accentColorHex) }
+    val accentColor = Color(config.accentColorHex).adaptiveAccent()
 
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsState()
     val speechRate by viewModel.speechRate.collectAsState()
@@ -89,6 +90,10 @@ fun AlphabetChartScreen(
 
     val isSpeaking by viewModel.audioPlayer.isSpeaking.collectAsState()
     val activeSpeakingId by viewModel.audioPlayer.activeSpeakingId.collectAsState()
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        viewModel.audioPlayer.stop()
+    }
 
     Scaffold(
         topBar = {

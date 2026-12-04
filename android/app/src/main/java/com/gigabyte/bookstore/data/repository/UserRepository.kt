@@ -491,6 +491,7 @@ class UserRepository(
     suspend fun getAllPaymentRequests(): Result<List<PaymentRequest>> = withContext(Dispatchers.IO) {
         try {
             val snapshot = firestore.collection("payment_requests")
+                .limit(200)
                 .get()
                 .await()
             val list = snapshot.documents.mapNotNull { doc ->
@@ -800,9 +801,10 @@ class UserRepository(
             val currentStatus = userDoc.getString("status") ?: appPreferences.userStatus.value
             appPreferences.updateUserStatus(currentStatus, currentBalance, User.getCurrentFormattedDate())
 
-            // 1. Get all referral rewards credited to this user
+            // 1. Get all referral rewards credited to this user (bounded for cost & memory safety)
             val rewardsSnap = firestore.collection("referral_rewards")
                 .whereEqualTo("referrerEmail", normalizedEmail)
+                .limit(200)
                 .get()
                 .await()
 
@@ -821,10 +823,11 @@ class UserRepository(
             val paidCount = rewards.size
             val totalEarned = rewards.sumOf { it.amount }
 
-            // 2. Fetch list of friends who registered using this user's referral code
+            // 2. Fetch list of friends who registered using this user's referral code (bounded)
             val referredUsers = if (myReferralCode.isNotBlank()) {
                 val byCodeSnap = firestore.collection("users")
                     .whereEqualTo("referredBy", myReferralCode)
+                    .limit(200)
                     .get()
                     .await()
                 byCodeSnap.documents.map { d ->
@@ -1432,11 +1435,22 @@ class UserRepository(
         )
     )
 
+    @Volatile
+    private var cachedPaymentNumbers: PaymentNumbersConfig? = null
+    @Volatile
+    private var cachedPaymentNumbersAtMs: Long = 0L
+
     /**
      * Dynamically fetches active payment numbers, account types (Personal / Merchant),
      * and merchant payment links from Firebase Firestore (settings/payment or payment_settings/numbers).
+     * Cached in memory for 10 minutes to avoid redundant reads on every PaymentScreen revisit.
      */
-    suspend fun getPaymentNumbers(): PaymentNumbersConfig = withContext(Dispatchers.IO) {
+    suspend fun getPaymentNumbers(forceRefresh: Boolean = false): PaymentNumbersConfig = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cached = cachedPaymentNumbers
+        if (!forceRefresh && cached != null && (now - cachedPaymentNumbersAtMs) < 10L * 60L * 1000L) {
+            return@withContext cached
+        }
         val defaultNumbers = mutableMapOf(
             "bKash" to "01700-000000",
             "Nagad" to "01800-000000",
@@ -1496,7 +1510,10 @@ class UserRepository(
             e.printStackTrace()
         }
 
-        PaymentNumbersConfig(numbers = defaultNumbers, types = defaultTypes, paymentLinks = defaultLinks)
+        val result = PaymentNumbersConfig(numbers = defaultNumbers, types = defaultTypes, paymentLinks = defaultLinks)
+        cachedPaymentNumbers = result
+        cachedPaymentNumbersAtMs = System.currentTimeMillis()
+        result
     }
 
     /**
@@ -1537,6 +1554,7 @@ class UserRepository(
             firestore.collection("settings").document("payment")
                 .set(data, com.google.firebase.firestore.SetOptions.merge())
                 .await()
+            cachedPaymentNumbersAtMs = 0L
             Result.success(Unit)
         } catch (e: Exception) {
             e.printStackTrace()

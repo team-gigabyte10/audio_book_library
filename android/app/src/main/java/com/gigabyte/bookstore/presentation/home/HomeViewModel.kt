@@ -40,7 +40,7 @@ data class HomeUiState(
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as BanglaAudiobookApp
-    private val homeRepository = HomeRepository()
+    private val homeRepository = app.homeRepository
     private val bookRepository = app.repository
     val player = app.player
 
@@ -156,7 +156,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         app.appPreferences.removeBookmark(bookId)
     }
 
-    val userRepository = com.gigabyte.bookstore.data.repository.UserRepository(application, app.appPreferences)
+    val userRepository = app.userRepository
 
     val bookUnlockPolicy: StateFlow<String> = app.appPreferences.bookUnlockMode
     val allowBookRewardAdUnlock: StateFlow<Boolean> = app.appPreferences.allowBookRewardAdUnlock

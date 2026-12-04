@@ -31,7 +31,7 @@ sealed class InitialSyncState {
 class SyncViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as BanglaAudiobookApp
     private val appPreferences = app.appPreferences
-    private val userRepository = UserRepository(application, appPreferences)
+    private val userRepository = app.userRepository
     val syncManager = app.syncManager
 
     private val _state = MutableStateFlow<InitialSyncState>(InitialSyncState.CheckingAuth)

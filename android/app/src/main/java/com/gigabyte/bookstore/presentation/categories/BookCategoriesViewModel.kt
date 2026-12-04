@@ -40,7 +40,7 @@ data class BookCategoriesUiState(
 class BookCategoriesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as BanglaAudiobookApp
-    private val homeRepository = HomeRepository()
+    private val homeRepository = app.homeRepository
     val player = app.player
 
     val playbackState: StateFlow<PlaybackState> = player.playbackState
@@ -141,7 +141,9 @@ class BookCategoriesViewModel(application: Application) : AndroidViewModel(appli
                 _selectedCategory,
                 _searchQuery,
                 app.appPreferences.unlockedBundles,
-                app.appPreferences.userStatus
+                app.appPreferences.userStatus,
+                app.appPreferences.unlockedModuleUpdates,
+                app.appPreferences.freeBooksPerCategoryCount
             ) { args ->
                 @Suppress("UNCHECKED_CAST")
                 val bundles = args[0] as List<AudioBundle>

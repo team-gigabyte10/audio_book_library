@@ -41,6 +41,8 @@ class AudiobookPlayer(
 
     private var currentBook: Book? = null
     private var lastBook: Book? = null
+    private var isLessonActive: Boolean = false
+    private var loadJob: Job? = null
     private var chaptersList: List<Chapter> = emptyList()
     private var currentChapterIndex: Int = 0
     private var currentChunks: List<ChunkInfo> = emptyList()
@@ -84,11 +86,22 @@ class AudiobookPlayer(
     }
 
     fun loadAndPlayBook(book: Book, startChapterIndex: Int = 0, startChunkIndex: Int = 0, autoPlay: Boolean = true) {
-        scope.launch(Dispatchers.Main) {
+        loadJob?.cancel()
+        isLessonActive = false
+        currentBook = book
+        lastBook = book
+        _playbackState.value = _playbackState.value.copy(
+            bookId = book.id,
+            bookTitle = book.title,
+            author = book.author,
+            coverPath = book.coverPath,
+            chapterIndex = startChapterIndex.coerceAtLeast(0),
+            chunkIndex = startChunkIndex.coerceAtLeast(0),
+            isLoading = true,
+            errorMessage = null
+        )
+        loadJob = scope.launch(Dispatchers.Main) {
             ttsManager.resetToBanglaLanguage()
-            _playbackState.value = _playbackState.value.copy(isLoading = true)
-            currentBook = book
-            lastBook = book
             var chaps = repository.getChaptersForBookSync(book.id)
             if (chaps.isEmpty()) {
                 val isFull = book.id.endsWith("_full")
@@ -137,8 +150,18 @@ class AudiobookPlayer(
         coverPath: String? = null,
         autoPlay: Boolean = true
     ) {
-        scope.launch(Dispatchers.Main) {
-            _playbackState.value = _playbackState.value.copy(isLoading = true)
+        loadJob?.cancel()
+        isLessonActive = true
+        currentBook = null
+        chaptersList = emptyList()
+        currentChapterIndex = 0
+        _playbackState.value = _playbackState.value.copy(
+            bookId = "course_$courseId",
+            bookTitle = courseTitle,
+            isLoading = true,
+            errorMessage = null
+        )
+        loadJob = scope.launch(Dispatchers.Main) {
             ttsManager.setCourseLanguage(language)
 
             val fullCleanText = "$lessonTitle.\n\n" + MarkdownCleaner.cleanForTTS(markdownContent)
@@ -179,6 +202,10 @@ class AudiobookPlayer(
     }
 
     fun play() {
+        if (isLessonActive && currentChunks.isNotEmpty()) {
+            playChunk(currentChunkIndex)
+            return
+        }
         val targetBook = currentBook ?: lastBook
         if (targetBook != null && currentChunks.isNotEmpty()) {
             currentBook = targetBook
@@ -403,7 +430,7 @@ class AudiobookPlayer(
     }
 
     override fun onChunkStarted(utteranceId: String, chunkIndex: Int) {
-        if (currentBook == null || !_playbackState.value.isPlaying) return
+        if ((currentBook == null && !isLessonActive) || !_playbackState.value.isPlaying) return
         val chunk = currentChunks.getOrNull(chunkIndex)
         _playbackState.value = _playbackState.value.copy(
             isPlaying = true,
@@ -413,11 +440,14 @@ class AudiobookPlayer(
     }
 
     override fun onChunkCompleted(utteranceId: String, chunkIndex: Int) {
-        if (currentBook == null || !_playbackState.value.isPlaying) return
+        if ((currentBook == null && !isLessonActive) || !_playbackState.value.isPlaying) return
 
         if (chunkIndex + 1 < currentChunks.size) {
-            // Speak next chunk in current chapter
+            // Speak next chunk in current chapter/lesson
             playChunk(chunkIndex + 1)
+        } else if (isLessonActive) {
+            // Lesson finished cleanly without touching book chapters/history
+            pause()
         } else {
             // Current chapter finished!
             if (sleepTimerOption == SleepTimerOption.END_OF_CHAPTER) {
@@ -448,6 +478,7 @@ class AudiobookPlayer(
     }
 
     private fun saveCurrentPosition() {
+        if (isLessonActive) return
         val book = currentBook ?: return
         val currentChap = chaptersList.getOrNull(currentChapterIndex) ?: return
 
@@ -527,12 +558,14 @@ class AudiobookPlayer(
      * stops foreground notification service, and resets playback state.
      */
     fun stopAndClose() {
+        loadJob?.cancel()
         saveCurrentPosition()
         sleepTimerJob?.cancel()
         sleepTimerOption = SleepTimerOption.OFF
         if (currentBook != null) {
             lastBook = currentBook
         }
+        isLessonActive = false
         currentBook = null
         _playbackState.value = PlaybackState()
         ttsManager.stop()

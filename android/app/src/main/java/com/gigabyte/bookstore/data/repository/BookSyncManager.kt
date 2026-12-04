@@ -343,14 +343,19 @@ class BookSyncManager(
         }
     }
 
+    private val catalogWriteLock = Any()
+
     init {
-        try {
-            val initialDiskBooks = loadCatalogFromDisk()
-            if (initialDiskBooks.isNotEmpty()) {
-                _cachedBooks.value = initialDiskBooks
+        // Load persisted disk catalog on IO thread so Application.onCreate() stays fast and jank-free
+        backgroundScope.launch {
+            try {
+                val initialDiskBooks = loadCatalogFromDisk()
+                if (initialDiskBooks.isNotEmpty() && _cachedBooks.value.isEmpty()) {
+                    _cachedBooks.value = initialDiskBooks
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -989,44 +994,51 @@ class BookSyncManager(
 
     fun saveCatalogToDisk(books: List<RemoteBook>) {
         if (books.isEmpty()) return
-        try {
-            val jsonArray = JSONArray()
-            for (b in books) {
-                val obj = JSONObject()
-                obj.put("id", b.id)
-                obj.put("title", b.title)
-                obj.put("subtitle", b.subtitle ?: "")
-                obj.put("author", b.author ?: "")
-                obj.put("translator", b.translator ?: "")
-                obj.put("tagline", b.tagline ?: "")
-                obj.put("category", b.category ?: "সাধারণ")
-                obj.put("language", b.language ?: "Bangla")
-                obj.put("audioUrl", b.audioUrl ?: "")
-                obj.put("summaryMdUrl", b.summaryMdUrl ?: "")
-                obj.put("summaryMdPath", b.summaryMdPath ?: "")
-                obj.put("summaryFilename", b.summaryFilename ?: "")
-                obj.put("fullBookMdUrl", b.fullBookMdUrl ?: "")
-                obj.put("fullBookMdPath", b.fullBookMdPath ?: "")
-                obj.put("fullBookFilename", b.fullBookFilename ?: "")
-                obj.put("pdfUrl", b.pdfUrl ?: "")
-                obj.put("pdfDriveUrl", b.pdfDriveUrl ?: "")
-                obj.put("pdfPath", b.pdfPath ?: "")
-                obj.put("pdfFilename", b.pdfFilename ?: "")
-                obj.put("coverUrl", b.coverUrl ?: "")
-                obj.put("coverPath", b.coverPath ?: "")
-                obj.put("summarySnippet", b.summarySnippet ?: "")
-                obj.put("totalWords", b.totalWords)
-                obj.put("estimatedMinutes", b.estimatedMinutes)
-                obj.put("hasSummary", b.hasSummary)
-                obj.put("hasFullBook", b.hasFullBook)
-                obj.put("hasPdf", b.hasPdf)
-                obj.put("slug", b.slug ?: "")
-                obj.put("publishedAtIso", b.publishedAtIso ?: "")
-                jsonArray.put(obj)
+        synchronized(catalogWriteLock) {
+            try {
+                val jsonArray = JSONArray()
+                for (b in books) {
+                    val obj = JSONObject()
+                    obj.put("id", b.id)
+                    obj.put("title", b.title)
+                    obj.put("subtitle", b.subtitle ?: "")
+                    obj.put("author", b.author ?: "")
+                    obj.put("translator", b.translator ?: "")
+                    obj.put("tagline", b.tagline ?: "")
+                    obj.put("category", b.category ?: "সাধারণ")
+                    obj.put("language", b.language ?: "Bangla")
+                    obj.put("audioUrl", b.audioUrl ?: "")
+                    obj.put("summaryMdUrl", b.summaryMdUrl ?: "")
+                    obj.put("summaryMdPath", b.summaryMdPath ?: "")
+                    obj.put("summaryFilename", b.summaryFilename ?: "")
+                    obj.put("fullBookMdUrl", b.fullBookMdUrl ?: "")
+                    obj.put("fullBookMdPath", b.fullBookMdPath ?: "")
+                    obj.put("fullBookFilename", b.fullBookFilename ?: "")
+                    obj.put("pdfUrl", b.pdfUrl ?: "")
+                    obj.put("pdfDriveUrl", b.pdfDriveUrl ?: "")
+                    obj.put("pdfPath", b.pdfPath ?: "")
+                    obj.put("pdfFilename", b.pdfFilename ?: "")
+                    obj.put("coverUrl", b.coverUrl ?: "")
+                    obj.put("coverPath", b.coverPath ?: "")
+                    obj.put("summarySnippet", b.summarySnippet ?: "")
+                    obj.put("totalWords", b.totalWords)
+                    obj.put("estimatedMinutes", b.estimatedMinutes)
+                    obj.put("hasSummary", b.hasSummary)
+                    obj.put("hasFullBook", b.hasFullBook)
+                    obj.put("hasPdf", b.hasPdf)
+                    obj.put("slug", b.slug ?: "")
+                    obj.put("publishedAtIso", b.publishedAtIso ?: "")
+                    jsonArray.put(obj)
+                }
+                val tmpFile = File(catalogFile.parentFile, "${catalogFile.name}.tmp")
+                tmpFile.writeText(jsonArray.toString())
+                if (!tmpFile.renameTo(catalogFile)) {
+                    tmpFile.copyTo(catalogFile, overwrite = true)
+                    tmpFile.delete()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            catalogFile.writeText(jsonArray.toString())
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 

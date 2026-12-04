@@ -33,6 +33,7 @@ class BanglaTTSManager(
         val isFallbackRetry: Boolean = false
     )
 
+    @Volatile
     private var tts: TextToSpeech? = null
     @Volatile
     private var isInitialized = false
@@ -356,10 +357,20 @@ class BanglaTTSManager(
                     _isSamplePlaying.value = false
                     tts?.setPitch(currentPitch)
                     tts?.setSpeechRate(currentSpeechRate)
+                    TtsAudioHelper.abandonSpeechAudioFocus(context)
                 } else if (utteranceId != null && utteranceId == activeUtteranceId) {
                     val chunkIdx = parseChunkIndex(utteranceId)
+                    val managedFocus = lastSpokenSpeech?.manageAudioFocus == true
                     scope.launch(Dispatchers.Main) {
+                        val beforeId = activeUtteranceId
                         listeners.forEach { it.onChunkCompleted(utteranceId, chunkIdx) }
+                        // If no listener queued another chunk, release transient focus & mark idle
+                        if (activeUtteranceId == beforeId) {
+                            _isSpeaking.value = false
+                            if (managedFocus) {
+                                TtsAudioHelper.abandonSpeechAudioFocus(context)
+                            }
+                        }
                     }
                 }
             }
@@ -374,6 +385,7 @@ class BanglaTTSManager(
                     _isSamplePlaying.value = false
                     tts?.setPitch(currentPitch)
                     tts?.setSpeechRate(currentSpeechRate)
+                    TtsAudioHelper.abandonSpeechAudioFocus(context)
                     return
                 }
 
@@ -407,6 +419,9 @@ class BanglaTTSManager(
 
     private fun notifyPlaybackError(utteranceId: String, errorCode: Int) {
         _isSpeaking.value = false
+        if (lastSpokenSpeech?.manageAudioFocus != false) {
+            TtsAudioHelper.abandonSpeechAudioFocus(context)
+        }
         val friendlyMsg = when (errorCode) {
             TextToSpeech.ERROR_NOT_INSTALLED_YET -> "বাংলা ভয়েস ডাটা এখনো ইনস্টল করা হয়নি। TTS সেটিংস থেকে ডাউনলোড করুন।"
             TextToSpeech.ERROR_NETWORK, TextToSpeech.ERROR_NETWORK_TIMEOUT -> "নেটওয়ার্ক ভয়েস চালু হয়নি। অফলাইন বাংলা ভয়েস সিলেক্ট করুন।"

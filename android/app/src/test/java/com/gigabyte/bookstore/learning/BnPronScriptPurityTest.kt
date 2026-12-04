@@ -26,16 +26,14 @@ class BnPronScriptPurityTest {
             val root = adapter.fromJson(jsonStr) as? Map<String, Any> ?: continue
             val parts = root["parts"] as? List<Map<String, Any>> ?: continue
 
-            val isJpStd = file.name.contains("japanese_standard_n")
-            val isUrStdA1 = file.name == "spoken_urdu_standard_a1.json"
-
             for (part in parts) {
                 val lessons = part["lessons"] as? List<Map<String, Any>> ?: continue
                 for (lesson in lessons) {
                     val items = lesson["items"] as? List<Map<String, Any>> ?: continue
                     for (item in items) {
                         val pron = item["bn_pron"] as? String ?: continue
-                        val checkStr = if ((isJpStd || isUrStdA1) && pron.contains(" · ")) {
+                        // All courses use "reading/romanization · বাংলা উচ্চারণ" when a reading hint is included
+                        val checkStr = if (pron.contains(" · ")) {
                             pron.substringAfter(" · ")
                         } else {
                             pron
@@ -44,12 +42,12 @@ class BnPronScriptPurityTest {
                         for (ch in checkStr) {
                             val code = ch.code
                             // Bengali range: 0x0980..0x09FF
-                            // Dari: 0x09F7
+                            // Dari / Double Dari: 0x0964, 0x0965, 0x09F7
                             // Standard ascii space / punctuation: 0x20..0x7E
                             // Allowed typographical punctuation: 0x200C, 0x200D, 0x2018..0x201D, 0x2013, 0x2014, 0x00B7, 0x2022
                             val isAllowed = (code in 0x0980..0x09FF) ||
                                 (code in 0x20..0x7E) ||
-                                code == 0x09F7 ||
+                                code == 0x0964 || code == 0x0965 || code == 0x09F7 ||
                                 code == 0x200C || code == 0x200D ||
                                 (code in 0x2018..0x201D) ||
                                 code == 0x2013 || code == 0x2014 ||
